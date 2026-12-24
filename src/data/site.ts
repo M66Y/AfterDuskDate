@@ -29,6 +29,11 @@ export const site = {
       '富士山下 · 陈奕迅',
       '葡萄成熟时 · 陈奕迅',
       '天灰 · S.H.E',
+      'starlight · (K)NoW_NAME',
+      'かたわれ時 (黄昏之时) · RADWIMPS',
+      'デート (约会) · RADWIMPS',
+      'Life is Like a Boat · Rie fu',
+      'Call of Silence · 澤野弘之',
     ],
     readingPool: [
       '《龙族》· 江南',
