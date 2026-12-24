@@ -842,6 +842,80 @@
     }
   }
 
-  document.addEventListener('astro:page-load', initSite);
-  if (document.readyState !== 'loading') initSite();
+  // Persistent background music (かたわれ時 / 黄昏之时) — bound once across View Transitions
+  function initBgm() {
+    if (window.__twilightBgmBound) return;
+    const audio = $('#bgm-audio');
+    const toggle = $('#bgm-toggle');
+    if (!audio || !toggle) return;
+    window.__twilightBgmBound = true;
+
+    const KEY = 'twilight-bgm';
+    audio.volume = 0.36;
+
+    const syncUI = () => {
+      const playing = !audio.paused && !audio.ended;
+      toggle.classList.toggle('is-playing', playing);
+      toggle.setAttribute('aria-pressed', String(playing));
+      toggle.setAttribute('aria-label', playing ? '暂停背景音乐：かたわれ時 (黄昏之时)' : '播放背景音乐：かたわれ時 (黄昏之时)');
+    };
+
+    const isUserPaused = () => {
+      try { return sessionStorage.getItem(KEY) === 'paused'; } catch { return false; }
+    };
+    const setUserPaused = (paused) => {
+      try { sessionStorage.setItem(KEY, paused ? 'paused' : 'playing'); } catch { }
+    };
+
+    audio.addEventListener('play', syncUI);
+    audio.addEventListener('pause', syncUI);
+
+    let armed = false;
+    const disarm = () => {
+      if (!armed) return;
+      armed = false;
+      document.removeEventListener('pointerdown', resumeOnInteract, true);
+      document.removeEventListener('keydown', resumeOnInteract, true);
+    };
+    const resumeOnInteract = (e) => {
+      if (e.target?.closest?.('#bgm-toggle')) {
+        disarm();
+        return;
+      }
+      disarm();
+      if (isUserPaused() || !audio.paused) return;
+      audio.play().catch(() => { });
+    };
+    const arm = () => {
+      if (armed || isUserPaused()) return;
+      armed = true;
+      document.addEventListener('pointerdown', resumeOnInteract, true);
+      document.addEventListener('keydown', resumeOnInteract, true);
+    };
+
+    toggle.addEventListener('click', () => {
+      disarm();
+      if (audio.paused) {
+        setUserPaused(false);
+        audio.play().catch(() => { });
+      } else {
+        setUserPaused(true);
+        audio.pause();
+      }
+    });
+
+    syncUI();
+    if (!isUserPaused()) {
+      audio.play().catch(arm);
+    }
+  }
+
+  document.addEventListener('astro:page-load', () => {
+    initBgm();
+    initSite();
+  });
+  if (document.readyState !== 'loading') {
+    initBgm();
+    initSite();
+  }
 })();

@@ -1214,5 +1214,155 @@ body:not(:has(.hero))::before {
     .post-next:hover::before {
         transform: none;
     }
+
+    .bgm-toggle.is-playing .bgm-disc,
+    .bgm-toggle.is-playing .bgm-bars i {
+        animation: none;
+    }
+}
+
+/* Persistent floating BGM control (bottom-left, mirrors .back-top) */
+.bgm-player {
+    position: fixed;
+    z-index: 50;
+    left: 24px;
+    bottom: 24px;
+}
+
+.bgm-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 14px 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink);
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font: inherit;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    box-shadow: 0 10px 28px rgba(4, 10, 28, 0.24);
+    transition: border-color .24s ease, transform .24s cubic-bezier(.22, 1, .36, 1), box-shadow .24s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.bgm-toggle:hover {
+    border-color: rgba(232, 90, 104, 0.55);
+    transform: translateY(-2px);
+}
+
+.bgm-toggle:active {
+    transform: scale(0.97);
+}
+
+.bgm-toggle:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 4px;
+}
+
+.bgm-disc {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: radial-gradient(circle at center, #1b2442 0 42%, #e85a68 44% 58%, #16203d 60% 100%);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    display: grid;
+    place-items: center;
+}
+
+.bgm-disc i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #f5e2c4;
+}
+
+.bgm-toggle.is-playing {
+    border-color: rgba(232, 90, 104, 0.48);
+    box-shadow: 0 12px 30px rgba(4, 10, 28, 0.28), 0 0 18px rgba(232, 90, 104, 0.16);
+}
+
+.bgm-toggle.is-playing .bgm-disc {
+    animation: bgm-spin 7.5s linear infinite;
+}
+
+.bgm-label {
+    white-space: nowrap;
+    opacity: 0.9;
+}
+
+.bgm-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 11px;
+    width: 11px;
+}
+
+.bgm-bars i {
+    display: block;
+    width: 2px;
+    height: 4px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.48;
+    transform-origin: bottom;
+}
+
+.bgm-toggle.is-playing .bgm-bars i {
+    background: #e85a68;
+    opacity: 0.95;
+    animation: bgm-wave 1.1s ease-in-out infinite;
+}
+
+.bgm-toggle.is-playing .bgm-bars i:nth-child(2) {
+    animation-delay: -0.35s;
+}
+
+.bgm-toggle.is-playing .bgm-bars i:nth-child(3) {
+    animation-delay: -0.7s;
+}
+
+@keyframes bgm-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes bgm-wave {
+    0%, 100% {
+        transform: scaleY(0.4);
+    }
+    50% {
+        transform: scaleY(1.1);
+    }
+}
+
+body.dusk .bgm-toggle {
+    background: rgba(255, 252, 248, 0.78);
+    border-color: rgba(30, 41, 72, 0.12);
+    color: #1f2d4c;
+    box-shadow: 0 10px 26px rgba(38, 56, 98, 0.12);
+}
+
+@media (max-width: 720px) {
+    .bgm-player {
+        left: 16px;
+        bottom: 16px;
+    }
+
+    .bgm-label {
+        display: none;
+    }
+
+    .bgm-toggle {
+        padding: 9px 11px;
+        gap: 7px;
+    }
 }
 

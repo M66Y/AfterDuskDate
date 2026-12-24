@@ -28,3 +28,6 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Local BGM audio (deployed directly to server, excluded from public repo)
+public/audio/
