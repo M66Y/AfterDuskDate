@@ -1,0 +1,171 @@
+
+---
+import Layout from '../layouts/Layout.astro';
+import Comments from '../components/Comments.astro';
+import { site } from '../data/site';
+import { getCollection } from 'astro:content';
+const noteCount = (await getCollection('notes')).length;
+const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured).sort((a,b) => b.data.date.valueOf() - a.data.date.valueOf()).slice(0,3);
+---
+<Layout>
+
+    <nav class="nav"><a class="brand" href="#home"><span class="mark">{site.nickname}</span><b>{site.latin}<br>PERSONAL SPACE</b></a>
+        <div class="links" id="links"><a href="#home" aria-current="page">首页</a><a href="#about">关于</a><a href="#notes">笔记</a><a href="#gallery">画廊</a><a href="#journey">轨迹</a></div>
+        <div><button class="theme" id="theme" aria-pressed="false">☾ 星空</button> <button class="menu" id="menu"
+                aria-label="打开导航" aria-expanded="false">☰</button></div>
+    </nav>
+    <header class="hero" id="home">
+        <canvas class="sky-canvas" aria-hidden="true"></canvas>
+        <div class="sky"></div>
+        <div class="stars"></div>
+        <div class="comet"></div>
+        <div class="meteors" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="hero-content">
+            <div class="eyebrow">UNDER THE SAME TWILIGHT SKY · 君の名は。</div>
+            <div class="movie-stamp" aria-hidden="true"><span>2016 · 10 · 04</span><i class="stamp-dot"></i><span class="stamp-mode">TIAMAT · 彗星之夜</span></div>
+            <div class="spark"></div>
+            <h1>{site.nickname}<small>{site.latin}</small></h1>
+            <p>{site.subtitle}</p>
+            <div class="actions"><a class="btn primary" href="#notes">探索笔记 <span class="arrow" aria-hidden="true">↗</span></a><a class="btn" href="#about">关于我 ↓</a>
+            </div>
+        </div><a class="scroll-hint" href="#about">SCROLL TO EXPLORE<i></i></a>
+    </header>
+    <main class="home-main">
+    <svg class="musubi-thread" viewBox="0 0 1440 3200" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="kumihimo-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ff8594" />
+          <stop offset="30%" stop-color="#e8435a" />
+          <stop offset="62%" stop-color="#ff9386" />
+          <stop offset="100%" stop-color="#df3e56" />
+        </linearGradient>
+        <linearGradient id="kumihimo-gold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffd5b5" />
+          <stop offset="45%" stop-color="#ff8e96" />
+          <stop offset="100%" stop-color="#f2b88f" />
+        </linearGradient>
+      </defs>
+      <!-- Right-side braided double thread -->
+      <path class="thread-glow" pathLength="1" d="M1240 0 C1020 260 1440 460 1160 760 S940 1080 1240 1340 S1460 1680 1120 1980 S960 2360 1230 2660 S1390 2960 1060 3200" vector-effect="non-scaling-stroke"/>
+      <path class="thread-core" pathLength="1" d="M1240 0 C1020 260 1440 460 1160 760 S940 1080 1240 1340 S1460 1680 1120 1980 S960 2360 1230 2660 S1390 2960 1060 3200" vector-effect="non-scaling-stroke"/>
+      <path class="thread-braid" pathLength="1" d="M1275 0 C1100 300 1380 480 1210 780 S1010 1060 1190 1360 S1410 1700 1170 2000 S1010 2340 1190 2680 S1340 2980 1110 3200" vector-effect="non-scaling-stroke"/>
+      <!-- Left-side sweeping companion red thread -->
+      <path class="thread-glow" pathLength="1" d="M180 140 C390 420 20 680 260 980 S440 1320 150 1640 S20 1980 290 2280 S410 2620 160 2920 S90 3100 220 3200" vector-effect="non-scaling-stroke"/>
+      <path class="thread-core" pathLength="1" d="M180 140 C390 420 20 680 260 980 S440 1320 150 1640 S20 1980 290 2280 S410 2620 160 2920 S90 3100 220 3200" vector-effect="non-scaling-stroke"/>
+      <path class="thread-braid" pathLength="1" d="M145 140 C330 440 70 700 220 1000 S390 1340 195 1660 S70 2000 245 2300 S360 2640 200 2940 S140 3100 250 3200" vector-effect="non-scaling-stroke"/>
+      <!-- Glowing leading beads that glide along the tips while scrolling -->
+      <circle class="thread-bead" r="6" cx="1240" cy="0" />
+      <circle class="thread-bead" r="6" cx="180" cy="140" />
+    </svg><div class="ambient-motes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <section class="section" id="about">
+            <div class="section-head reveal">
+                <div><span class="kicker">01 / {site.latin}</span>
+                    <h2>关于 <em>{site.nickname}</em></h2>
+                </div>
+                <p>系起绳线是“结”，人与人的相遇是“结”，时间的流动也是“结”。这里是一个关于重逢的小小角落。</p>
+            </div>
+            <div class="about-grid">
+                <div class="profile glass reveal">
+                    <div class="portrait"></div>
+                    <div class="avatar">{site.nickname}</div>
+                    <h3>你好，我是 {site.nickname}</h3>
+                    <p>追逐黄昏的旅人 · 收集光影的记录者</p>
+                    <div class="tags"><span>回响</span><span>记忆</span><span>FPS</span></div>
+                    <div class="social"><a href={"mailto:" + site.email}>EMAIL <span class="arrow" aria-hidden="true">↗</span></a>{site.socials.map((s) => <a href={s.href} target="_blank" rel="noopener noreferrer">{s.label} <span class="arrow" aria-hidden="true">↗</span></a>)}</div>
+                </div>
+                <div class="bio reveal"><span class="kicker">ABOUT ME · {site.latin}</span>
+                    <h3>把散落的梦与光，<br>编成一根不会断的红绳。</h3><p>{site.intro}</p>
+                </div>
+            </div>
+        </section>
+        <section class="section" id="notes">
+            <div class="section-head reveal">
+                <div><span class="kicker">02 / FIELD NOTES</span>
+                    <h2>写给天空的 <em>笔记</em></h2>
+                </div>
+                <p>有些记忆会在睁眼后消散，但写进文字里的天空不会。像明信片一样，寄给彼端的你。</p>
+            </div>
+            <div class="filters home-filters" aria-label="按分类筛选精选笔记"><button type="button" data-home-filter="全部" aria-pressed="true">全部</button><button type="button" data-home-filter="折腾笔记" aria-pressed="false">折腾笔记</button><button type="button" data-home-filter="游戏" aria-pressed="false">游戏</button><button type="button" data-home-filter="日常随笔" aria-pressed="false">日常随笔</button></div>
+<div class="grid">{featuredNotes.map((note) => <a class="card glass reveal" data-home-category={note.data.category} href={'/notes/' + note.id}><div class="thumb" style={'background-image:url(' + note.data.cover + ')'}></div><div class="card-body"><div class="meta"><span>{note.data.category}</span><time>{note.data.date.toISOString().slice(0,10)}</time></div><span class="read-time">{note.data.readTime} 分钟阅读</span><h3>{note.data.title}</h3><p>{note.data.summary}</p><span class="read">READ THE STORY <span class="arrow" aria-hidden="true">↗</span></span></div></a>)}</div><p><a class="btn" href="/archive">全部归档{noteCount > 0 ? `（共 ${noteCount} 篇）` : ''} <span class="arrow" aria-hidden="true">↗</span></a></p></section>
+        <section class="section" id="gallery">
+            <div class="section-head reveal">
+                <div><span class="kicker">03 / GALLERY</span>
+                    <h2>收藏的 <em>画面</em></h2>
+                </div>
+                <p>一些喜欢的照片与光影，自动轮播中，点击可放大浏览。</p>
+            </div>
+            <div class="filters home-filters gallery-filters" aria-label="按分区筛选收藏的画面">
+                {site.galleryCategories.map((cat, i) => (
+                    <button type="button" data-gallery-filter={cat} aria-pressed={String(i === 0)}>
+                        {cat}
+                    </button>
+                ))}
+            </div>
+            <div class="gallery-wall reveal" data-gallery={JSON.stringify(site.gallery)}>
+                <div class="gallery-stage">
+                    {site.gallery.map((item, i) => (
+                        <button
+                            type="button"
+                            class:list={['gallery-slide', i === 0 && 'is-active']}
+                            data-slide={i}
+                            data-category={item.category}
+                            aria-label={`放大查看：${item.caption}`}
+                        >
+                            <img src={item.src} alt={item.caption} loading={i === 0 ? 'eager' : 'lazy'} />
+                            <span class="gallery-caption">
+                                {item.tag && <small>{item.category} · {item.tag}</small>}
+                                <strong>{item.caption}</strong>
+                            </span>
+                        </button>
+                    ))}
+                    <div class="gallery-empty" hidden>这个分区暂时还没有照片，放进 <code>site.ts</code> 的 <code>gallery</code> 就会自动出现在这里。</div>
+                    <button type="button" class="gallery-nav gallery-prev" aria-label="上一张">‹</button>
+                    <button type="button" class="gallery-nav gallery-next" aria-label="下一张">›</button>
+                </div>
+                <div class="gallery-thumbs" role="tablist" aria-label="切换照片">
+                    {site.gallery.map((item, i) => (
+                        <button
+                            type="button"
+                            role="tab"
+                            class:list={['gallery-thumb', i === 0 && 'is-active']}
+                            data-thumb={i}
+                            data-category={item.category}
+                            aria-selected={String(i === 0)}
+                            aria-label={`切换到：${item.caption}`}
+                        >
+                            <img src={item.src} alt="" loading="lazy" />
+                        </button>
+                    ))}
+                </div>
+            </div>
+        </section>
+        <section class="section" id="journey">
+            <div class="section-head reveal">
+                <div><span class="kicker">04 / THE JOURNEY</span>
+                    <h2>一路走来的 <em>轨迹</em></h2>
+                </div>
+                <p>走过的路都会算数，慢慢来，每一步都算向前。</p>
+            </div>
+            <div class="journey">
+                <div class="step reveal"><small>2024 / 毕业季</small>
+                    <h3>高中毕业</h3>
+                    <p>高中毕业，很舍不得高中同学们。</p>
+                </div>
+                <div class="step reveal"><small>2025 / 迷茫期</small>
+                    <h3>寻找方向</h3>
+                    <p>大学最为迷茫的一年，除了打游戏不知道干什么。</p>
+                </div>
+                <div class="step reveal"><small>2026 / 再出发</small>
+                    <h3>锚定目标</h3>
+                    <p>产生了学习新技术的小目标，28考研11408的大目标，2027年加油！</p>
+                </div>
+            </div>
+        </section>
+    <section class="section" id="now"><div class="section-head reveal"><div><span class="kicker">05 / NOW</span><h2>此刻 <em>的近况</em></h2></div></div><div class="glass now-panel reveal" data-now-config={JSON.stringify(site.now)}><article class="now-card now-player-card"><div class="now-player-head"><small>正在听</small><span class="now-status-badge" data-now-field="player-badge" hidden></span></div><div class="now-player-body"><span class="now-disc" aria-hidden="true"><i></i></span><div class="now-track"><p data-now-field="listening">{site.now.listening}</p><span class="now-artist" data-now-field="listening-artist">歌单精选</span></div></div><a class="now-player-link" href={site.now.musicUrl} target="_blank" rel="noopener noreferrer">打开播放器 <span class="arrow" aria-hidden="true">↗</span></a></article><article class="now-card"><small>最近在读</small><p data-now-field="reading">{site.now.reading}</p></article><article class="now-card"><small>此刻的天空</small><p data-now-field="sky">{site.now.sky}</p><span data-now-field="status">{site.now.status}</span></article></div></section><section class="section guestbook" id="guestbook"><div class="section-head reveal"><div><span class="kicker">06 / LEAVE A NOTE</span><h2>留下一句话</h2></div><p>以免醒来后，就忘记彼此的名字。</p></div><Comments mode="guestbook" /></section></main>
+    <footer class="footer"><svg class="kumihimo-knot" viewBox="0 0 180 42" aria-hidden="true"><path d="M4 21 C38 21 54 7 76 21 C98 35 112 7 134 21 C148 30 162 21 176 21"/><path d="M4 21 C38 21 54 35 76 21 C98 7 112 35 134 21 C148 12 162 21 176 21" class="knot-alt"/></svg><span class="kicker">UNTIL WE MEET AGAIN</span>
+        <h2>无论你在世界的哪个角落，<br>我们都会再次相遇。</h2>
+        <p>愿你醒来时，仍记得那道划过黄昏的星光。</p><a href={"mailto:" + site.email}>联系我 <span class="arrow" aria-hidden="true">↗</span></a>　 /　 <a href="#home">回到天空 ↑</a>
+        <div class="footer-bottom">© 2026 {site.latin} · PERSONAL SPACE　 /　 君の名は。· MADE OF LIGHT, THREAD &amp; MEMORY</div>
+    </footer>
+    
+</Layout>

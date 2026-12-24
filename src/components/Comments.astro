@@ -1,0 +1,47 @@
+---
+import { site } from '../data/site';
+
+interface Props {
+  /** 'guestbook' on homepage, 'article' inside /notes/[slug] */
+  mode?: 'guestbook' | 'article';
+}
+
+const { mode = 'guestbook' } = Astro.props;
+---
+<div class:list={['comments-fallback', mode === 'article' && 'article-comments']}>
+  {mode === 'article' && (
+    <h3 class="comments-heading">
+      <span class="kicker">COMMENTS · 留言</span>
+      <br />
+      留下一句话
+    </h3>
+  )}
+  <form
+    id="guest-form"
+    class="glass note-form"
+    data-storage-key={`musubi-comments:${mode}`}
+    data-blocked-words={(site.comments?.blockedWords || []).join(',')}
+    data-cooldown={String(site.comments?.cooldownSeconds ?? 5)}
+  >
+    <label for="guest-name">写下名字</label>
+    <input
+      id="guest-name"
+      type="text"
+      maxlength="24"
+      required
+      placeholder="写下你的名字，以免忘记……"
+    />
+    <label for="guest-text">你的便签</label>
+    <textarea
+      id="guest-text"
+      maxlength="240"
+      required
+      placeholder="想说的话……"
+    ></textarea>
+    <button class="btn primary" type="submit">系上红绳 · 留下便签</button>
+    <p role="status" id="guest-status">
+      免登录直接留言，全网访客共同可见（已开启屏蔽词与防刷保护）。
+    </p>
+  </form>
+  <ul id="guest-list" aria-live="polite"></ul>
+</div>

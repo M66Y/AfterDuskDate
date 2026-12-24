@@ -1,0 +1,95 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import InnerNav from '../../components/InnerNav.astro';
+import Comments from '../../components/Comments.astro';
+import { getCollection, render } from 'astro:content';
+
+export async function getStaticPaths() {
+  const notes = (await getCollection('notes')).sort(
+    (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+  );
+  return notes.map((note, i) => ({
+    params: { slug: note.id },
+    props: { note, prev: notes[i + 1], next: notes[i - 1] },
+  }));
+}
+
+const { note, prev, next } = Astro.props;
+const { Content } = await render(note);
+const dateIso = note.data.date.toISOString().slice(0, 10);
+const dateStr = dateIso.replaceAll('-', '.');
+---
+<Layout title={note.data.title} description={note.data.summary} image={note.data.cover}>
+  <div id="progress" class="note-progress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+  <InnerNav />
+
+  <main class="note-page">
+    <div class="note-shell">
+      <div class="note-topbar">
+        <a class="note-back" href="/archive">← 返回归档</a>
+        <div class="note-tools" aria-label="阅读设置">
+          <button type="button" data-size="standard" aria-pressed="true">标准</button>
+          <span class="note-tools-dot" aria-hidden="true">·</span>
+          <button type="button" data-size="large" aria-pressed="false">大号</button>
+          <span class="note-tools-sep" aria-hidden="true"></span>
+          <button type="button" id="copy-link">复制链接</button>
+          <span id="copy-status" role="status"></span>
+        </div>
+      </div>
+
+      <article class="note-paper">
+        <header class="note-header">
+          <div class="note-meta">
+            <span class="note-cat">{note.data.category}</span>
+            <time datetime={dateIso}>{dateStr}</time>
+            <span>约 {note.data.readTime} 分钟</span>
+          </div>
+          <h1 class="note-title">{note.data.title}</h1>
+          <p class="note-lead">{note.data.summary}</p>
+          <div class="note-rule" aria-hidden="true"></div>
+        </header>
+
+        {note.data.cover && (
+          <figure class="note-figure">
+            <img src={note.data.cover} alt={note.data.title} />
+          </figure>
+        )}
+
+        <div class="prose note-prose" id="prose">
+          <Content />
+        </div>
+
+        {note.data.tags.length > 0 && (
+          <footer class="note-tags">
+            {note.data.tags.map((tag) => (
+              <span>#{tag}</span>
+            ))}
+          </footer>
+        )}
+      </article>
+
+      {(prev || next) && (
+        <nav class="note-pager" aria-label="文章导航">
+          {prev ? (
+            <a class="note-pager-link is-prev" href={'/notes/' + prev.id}>
+              <small>← 上一篇</small>
+              <strong>{prev.data.title}</strong>
+            </a>
+          ) : (
+            <span></span>
+          )}
+          {next && (
+            <a class="note-pager-link is-next" href={'/notes/' + next.id}>
+              <small>下一篇 →</small>
+              <strong>{next.data.title}</strong>
+            </a>
+          )}
+        </nav>
+      )}
+
+      <section class="note-comments" aria-label="文章评论">
+        <Comments mode="article" />
+      </section>
+    </div>
+  </main>
+</Layout>

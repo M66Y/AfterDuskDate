@@ -1,0 +1,103 @@
+---
+import Layout from '../layouts/Layout.astro';
+import InnerNav from '../components/InnerNav.astro';
+import { getCollection } from 'astro:content';
+
+const notes = (await getCollection('notes')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+
+const categories = ['全部', '折腾笔记', '游戏', '日常随笔'];
+const counts = Object.fromEntries(
+  categories.map((c) => [
+    c,
+    c === '全部' ? notes.length : notes.filter((n) => n.data.category === c).length,
+  ])
+);
+
+// Group sorted notes by year
+const yearGroups: { year: string; items: typeof notes }[] = [];
+for (const note of notes) {
+  const year = String(note.data.date.getFullYear());
+  let group = yearGroups.find((g) => g.year === year);
+  if (!group) {
+    group = { year, items: [] };
+    yearGroups.push(group);
+  }
+  group.items.push(note);
+}
+---
+<Layout title="笔记归档">
+  <InnerNav />
+  <main class="inner archive home-like-main">
+    <header class="inner-head archive-hero-head">
+      <span class="kicker">THE ARCHIVE · {notes.length} ENTRIES</span>
+      <h1>所有 <em>笔记</em></h1>
+      <p>沿着星轨与红绳的刻度，翻阅每一封寄给黄昏与彼端的笔记。</p>
+    </header>
+
+    <div class="filters archive-filters" aria-label="按分类筛选">
+      {categories.map((c, i) => (
+        <button type="button" data-filter={c} aria-pressed={i === 0}>
+          <span>{c}</span>
+          <small class="filter-count">{counts[c]}</small>
+        </button>
+      ))}
+    </div>
+
+    <div class="archive-search-wrap">
+      <input
+        id="archive-search"
+        type="search"
+        placeholder="搜索笔记标题或摘要……"
+        aria-label="搜索笔记"
+        autocomplete="off"
+      />
+    </div>
+
+    <p id="filter-status" role="status"></p>
+
+    <div class="timeline-archive">
+      {yearGroups.length === 0 ? (
+        <p class="archive-empty">这里还空着，等你的第一篇笔记落笔。</p>
+      ) : (
+        yearGroups.map((group) => (
+        <section class="timeline-year" data-year={group.year}>
+          <div class="timeline-year-head">
+            <h2 class="timeline-year-label">{group.year}</h2>
+            <span class="timeline-year-line" aria-hidden="true"></span>
+            <small class="timeline-year-count">{group.items.length} 篇</small>
+          </div>
+
+          <div class="timeline-rail">
+            {group.items.map((note) => {
+              const md = note.data.date.toISOString().slice(5, 10).replace('-', '.');
+              return (
+                <a
+                  class="timeline-row archive-item"
+                  data-category={note.data.category}
+                  data-cover={note.data.cover}
+                  data-search={`${note.data.title} ${note.data.summary} ${note.data.category}`.toLowerCase()}
+                  href={'/notes/' + note.id}
+                >
+                  <time class="tl-date" datetime={note.data.date.toISOString().slice(0, 10)}>
+                    {md}
+                  </time>
+                  <div class="tl-main">
+                    <h3>{note.data.title}</h3>
+                    <p>{note.data.summary}</p>
+                  </div>
+                  <div class="tl-meta">
+                    <span class="tl-cat">{note.data.category}</span>
+                    <span class="tl-time">{note.data.readTime} min</span>
+                    <span class="arrow tl-arrow" aria-hidden="true">↗</span>
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )))}
+    </div>
+  </main>
+</Layout>

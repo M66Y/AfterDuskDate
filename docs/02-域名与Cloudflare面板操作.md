@@ -1,0 +1,168 @@
+# 02 · 域名与 Cloudflare 面板操作
+
+本文档说明 `afterdusk.date` 域名、Cloudflare Tunnel 路由规则、HTTPS、缓存机制以及面板常用操作步骤。
+
+---
+
+## 1. 流量走向与路由映射图
+
+```mermaid
+flowchart LR
+    U1["访客访问\nhttps://afterdusk.date"]
+    U2["站主访问\nhttps://music.afterdusk.date"]
+
+    subgraph CF["Cloudflare Zero Trust / 隧道面板"]
+        R1["路由 1: afterdusk.date\n→ http://127.0.0.1:80"]
+        R2["路由 2: music.afterdusk.date\n→ http://127.0.0.1:80"]
+    end
+
+    subgraph RK["RK3566 Nginx (:80)"]
+        S1["server_name afterdusk.date\n(静态站 + /api/ 反代)"]
+        S2["server_name music.afterdusk.date\n(CSS 注入 + :4533 反代)"]
+    end
+
+    U1 --> R1 --> S1
+    U2 --> R2 --> S2
+```
+
+> **为什么两条路由都指向 `127.0.0.1:80`？**  
+> 因为 Nginx 监听在 `80` 端口，并通过 HTTP 请求头里的 `Host`（即域名）区分 `afterdusk.date` 与 `music.afterdusk.date`。这样 `music.afterdusk.date` 才能经过 Nginx 的 `sub_filter` 注入自定义主题 CSS，而不需要暴露 `4533` 端口。
+
+---
+
+## 2. Cloudflare 面板导航路径
+
+登录 [Cloudflare 控制台](https://dash.cloudflare.com/) 后，常见功能入口如下：
+
+```mermaid
+flowchart TD
+    Home["Cloudflare 控制台首页"]
+    Dom["域名 (Domains) → afterdusk.date"]
+    DNS["DNS → 记录"]
+    Cache["缓存 (Caching) → 配置 / 清除缓存"]
+    SSL["SSL/TLS → 概述"]
+    Net["网络 (Network) → 隧道 (Tunnels)"]
+    TunnelDetail["选择 rk3566-afterdusk 隧道"]
+    Routes["路由 (Routes) → 已发布的申请"]
+
+    Home --> Dom
+    Dom --> DNS
+    Dom --> Cache
+    Dom --> SSL
+    Home --> Net --> TunnelDetail --> Routes
+```
+
+---
+
+## 3. 查看隧道健康状态
+
+进入 **网络 → 隧道 → 对应隧道概览**，正常状态应满足：
+- **状态**：绿色「健康」（Healthy）
+- **活动副本**：`1`（表示 RK3566 上的 `cloudflared.service` 正在在线连接）
+- **路由**：至少 `2` 条（`afterdusk.date` 与 `music.afterdusk.date`）
+
+如果状态显示异常或副本为 `0`，到 RK3566 检查服务：
+
+**`[RK3566 终端]`**
+
+```bash
+systemctl status cloudflared.service --no-pager
+journalctl -u cloudflared.service -n 40 --no-pager
+```
+
+---
+
+## 4. 新增一条子域名服务（操作流程）
+
+假设以后你要在 RK3566 上新增一个服务（例如监听 `127.0.0.1:9000` 的新应用）：
+
+```mermaid
+flowchart TD
+    Step1["1. RK3566 启动新服务 (仅监听 127.0.0.1:端口)"]
+    Step2["2. 打开 Cloudflare → 网络 → 隧道 → 路由 → 添加路线"]
+    Step3["3. 选择类型: 已发布的申请 (Published Application)"]
+    Step4["4. 填子域名 + 选域名 afterdusk.date + 填服务网址"]
+    Step5["5. 保存 (Cloudflare 自动创建 DNS CNAME 记录)"]
+    Step6["6. 浏览器访问新子域名验证 HTTPS"]
+
+    Step1 --> Step2 --> Step3 --> Step4 --> Step5 --> Step6
+```
+
+### 当前已配置的路由清单
+
+| 子域名 | 域名 | 完整主机名 | 服务网址 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| （留空） | `afterdusk.date` | `afterdusk.date` | `http://127.0.0.1:80` | 主站静态页 + `/api/` 后端 |
+| `music` | `afterdusk.date` | `music.afterdusk.date` | `http://127.0.0.1:80` | 经 Nginx 注入主题后转 `:4533` |
+
+### 何时填 `:80`，何时填服务端口？
+- **需要 Nginx 分流、自定义响应头或注入 CSS/JS**：服务网址填 `http://127.0.0.1:80`，同时在 `/etc/nginx/sites-available/twilight` 中新增一个 `server_name 新子域名;` 块。
+- **纯独立应用、无需 Nginx 加工**：可直接填 `http://127.0.0.1:实际端口`。
+
+---
+
+## 5. Cloudflare 缓存机制与防旧版坑
+
+本项目曾出现「代码已更新推送到开发板，但用户端仍运行旧版 JS/CSS」的问题，核心原因是 Cloudflare 默认会缓存 `.js` / `.css` 等静态资源（例如返回 `Cache-Control: max-age=14400`，即 **4 小时**）。
+
+```mermaid
+flowchart LR
+    Edit["修改 site.js / sky-canvas.js / music.css"]
+    Bump["递增引用版本号 ?v=YYYYMMDD-N"]
+    Deploy["推送到 RK3566 并重载 (若改了 Nginx)"]
+    Req["访客请求新 URL (?v= 新值)"]
+    Fresh["Cloudflare 判定为新资源 → 回源拉取最新版"]
+
+    Edit --> Bump --> Deploy --> Req --> Fresh
+```
+
+### 缓存策略对照表
+
+| 资源类型 | Nginx 响应头 | Cloudflare 行为 | 更新后必须做的操作 |
+| :--- | :--- | :--- | :--- |
+| HTML 页面（`/`、`/archive/`） | `no-cache` | 每次协商验证 | 刷新页面即可 |
+| `/_astro/*`（Astro 构建产物） | `public, immutable`（365 天） | 强缓存 | 无需手动改，Astro 会自动生成新文件名哈希 |
+| `/images/*` | `public`（30 天） | 强缓存 | 若同名覆盖图片，需去面板清除缓存或换文件名 |
+| `/site.js`、`/sky-canvas.js` | `no-cache, must-revalidate` | **可能覆盖为 `max-age=14400`** | **必须递增 `Layout.astro` 中的 `?v=YYYYMMDD-N`** |
+| `/_twilight/music.css` | `no-cache, must-revalidate` | 按 URL 缓存/重验证 | **必须递增 `twilight.nginx` 中的 `?v=YYYYMMDD-N`** |
+| `/api/*` | `no-store`（后端返回） | 不缓存 | 无需操作 |
+
+### 手动清除 Cloudflare 缓存（备用）
+如果覆盖了同名图片等没有 `?v=` 参数的资源：
+1. 进入 Cloudflare 控制台 → 选中 `afterdusk.date`。
+2. 左侧 **缓存（Caching）→ 配置（Configuration）**。
+3. 选择 **自定义清除（Custom Purge）**，填入完整 URL（推荐，不影响其他资源缓存），或仅在必要时使用「清除所有内容」。
+
+---
+
+## 6. 中国大陆网络环境特别说明
+
+`cloudflared` 在国内直连 Cloudflare 边缘节点时，默认的 IPv6 或 QUIC（UDP 7844）协议容易超时导致服务启动失败（报错 `Job for cloudflared.service failed because a timeout was exceeded`）。
+
+因此 RK3566 上的 `cloudflared.service` 固定使用了以下参数：
+
+| 参数 | 作用 |
+| :--- | :--- |
+| `--no-autoupdate` | 禁止自动更新二进制，避免国内拉取更新失败或版本突变 |
+| `--edge-ip-version 4` | 强制使用 IPv4 连接边缘节点，规避 IPv6 不通超时 |
+| `--protocol http2` | 强制使用 TCP HTTP/2，规避 UDP QUIC 被限速/丢包 |
+| `--token-file /etc/cloudflared/token` | 从受保护文件读取隧道 Token，避免明文出现在命令行或文档中 |
+| `TimeoutStartSec=60` | 将 systemd 启动超时放宽至 60 秒 |
+
+同时 `/etc/resolv.conf` 配置了国内可用 DNS（`223.5.5.5`、`114.114.114.114`、`1.1.1.1`）。
+
+---
+
+## 7. 域名与 SSL 安全注意事项
+
+- **不要随意在 Cloudflare 关闭代理（橙色云朵）**：本方案依赖 Tunnel 代理隐藏开发板真实网络位置并自动提供 HTTPS。
+- **不要在公开仓库或聊天中泄露 Tunnel Token**：拥有 Token 的人可以伪造副本接入你的隧道。
+- **如需更换/轮换 Token**：在 Cloudflare 隧道面板重新生成 Token 后，更新 RK3566 的 `/etc/cloudflared/token`（保持权限 `600`）并执行 `systemctl restart cloudflared.service`。
+- **注意域名拼写**：域名为 **`afterdusk.date`**（`.date`，不是 `.data`）。
+
+---
+
+## 8. 我的补充笔记 / 待办
+
+- [ ] 记录域名每年续费日期与绑定支付方式提醒（**不要写卡号/CVV**）
+- [ ] 需要新增子域名时，在第 4 节表格中同步追加记录
