@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/Astro-5.x-ff5d01?style=flat-square&logo=astro&logoColor=white" alt="Astro 5" />
   <img src="https://img.shields.io/badge/Host-RK3566_Ubuntu_24.04-e95420?style=flat-square&logo=ubuntu&logoColor=white" alt="RK3566 Ubuntu" />
   <img src="https://img.shields.io/badge/API-Python_3_%2B_SQLite-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python SQLite" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p>
@@ -138,6 +139,13 @@ AfterDuskDate/
 
 > [!NOTE]
 > 本仓库**不包含**任何服务端凭据、环境变量文件（`/etc/twilight/env`）、Cloudflare Tunnel Token、SQLite 数据库或本地音频文件。如需自行部署，请按 [03 · 从零部署指南](./docs/03-从零部署指南.md) 自行配置凭据并保持 `chmod 600`。
+
+---
+
+## 📄 开源协议
+
+本项目源代码与文档基于 [MIT License](./LICENSE) 开源（Copyright © 2026 Johnny Lin / M66Y）。  
+仓库内 `public/images/` 中的壁纸图片与个人文字/站点标识仅用于本项目展示，版权归原作者所有，二次使用时请替换为自己的素材。
 
 ---
 
