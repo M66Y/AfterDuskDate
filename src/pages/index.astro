@@ -11,7 +11,7 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
 
     <nav class="nav"><a class="brand" href="#home"><span class="mark">{site.nickname}</span><b>{site.latin}<br>PERSONAL SPACE</b></a>
         <div class="links" id="links"><a href="#home" aria-current="page">首页</a><a href="#about">关于</a><a href="#notes">笔记</a><a href="#gallery">画廊</a><a href="#journey">轨迹</a></div>
-        <div><button class="theme" id="theme" aria-pressed="false">☾ 星空</button> <button class="menu" id="menu"
+        <div><button class="theme" id="theme" aria-pressed="true">☀ 黄昏之时</button> <button class="menu" id="menu"
                 aria-label="打开导航" aria-expanded="false" aria-controls="links">☰</button></div>
     </nav>
     <header class="hero" id="home">
@@ -22,7 +22,7 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
         <div class="meteors" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="hero-content">
             <div class="eyebrow">UNDER THE SAME TWILIGHT SKY · 君の名は。</div>
-            <div class="movie-stamp" aria-hidden="true"><span>2016 · 10 · 04</span><i class="stamp-dot"></i><span class="stamp-mode">TIAMAT · 彗星之夜</span></div>
+            <div class="movie-stamp" aria-hidden="true"><span>2016 · 10 · 04</span><i class="stamp-dot"></i><span class="stamp-mode">カタワレ時 · 黄昏之时</span></div>
             <div class="spark"></div>
             <h1>{site.nickname}<small>{site.latin}</small></h1>
             <p>{site.subtitle}</p>

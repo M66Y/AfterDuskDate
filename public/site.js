@@ -65,7 +65,7 @@
   function initSite() {
     cleanup();
 
-    // Theme toggle
+    // Theme toggle (every fresh visit defaults to 'dusk' / 黄昏之时; manual switch lives only in memory for current tab)
     const theme = $('#theme');
     const stampMode = $('.stamp-mode');
     function syncTheme() {
@@ -82,8 +82,10 @@
     if (theme) {
       on(theme, 'click', () => {
         document.body.classList.toggle('dusk');
+        const mode = document.body.classList.contains('dusk') ? 'dusk' : 'star';
+        window.__twilightTheme = mode;
         try {
-          localStorage.setItem('theme', document.body.classList.contains('dusk') ? 'dusk' : 'star');
+          sessionStorage.setItem('twilight-theme', mode);
         } catch { }
         syncTheme();
       });

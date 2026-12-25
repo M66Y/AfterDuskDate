@@ -1,4 +1,4 @@
 ---
 import { site } from '../data/site';
 ---
-<nav class="nav"><a class="brand" href="/"><span class="mark">{site.nickname}</span><b>{site.latin}<br>PERSONAL SPACE</b></a><div class="links" id="links"><a href="/">返回首页</a><a href="/archive/" aria-current={Astro.url.pathname.replace(/\/$/, '') === '/archive' ? 'page' : undefined}>归档</a><a href="/#gallery">画廊</a></div><div><button class="theme" id="theme" aria-pressed="false">☾ 星空</button><button class="menu" id="menu" aria-label="打开导航" aria-expanded="false" aria-controls="links">☰</button></div></nav>
+<nav class="nav"><a class="brand" href="/"><span class="mark">{site.nickname}</span><b>{site.latin}<br>PERSONAL SPACE</b></a><div class="links" id="links"><a href="/">返回首页</a><a href="/archive/" aria-current={Astro.url.pathname.replace(/\/$/, '') === '/archive' ? 'page' : undefined}>归档</a><a href="/#gallery">画廊</a></div><div><button class="theme" id="theme" aria-pressed="true">☀ 黄昏之时</button><button class="menu" id="menu" aria-label="打开导航" aria-expanded="false" aria-controls="links">☰</button></div></nav>

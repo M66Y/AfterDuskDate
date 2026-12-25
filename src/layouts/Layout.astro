@@ -56,16 +56,29 @@ const ogImage = /^https?:\/\//.test(image)
     <link rel="manifest" href="/manifest.webmanifest" />
     <ClientRouter />
   </head>
-  <body>
+  <body class="dusk">
     <a class="skip-link" href="#main-content">跳到正文</a>
     <script is:inline>
-      function applySavedTheme() {
+      function initThemeOnLoad() {
+        var mode = 'dusk';
         try {
-          document.body.classList.toggle('dusk', localStorage.getItem('theme') === 'dusk');
+          var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+          var isReload = (nav && nav.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
+          if (isReload && sessionStorage.getItem('twilight-theme') === 'star') {
+            mode = 'star';
+          } else {
+            sessionStorage.setItem('twilight-theme', 'dusk');
+          }
         } catch {}
+        window.__twilightTheme = mode;
+        document.body.classList.toggle('dusk', mode !== 'star');
       }
-      applySavedTheme();
-      document.addEventListener('astro:after-swap', applySavedTheme);
+      function applySessionTheme() {
+        var mode = window.__twilightTheme || 'dusk';
+        document.body.classList.toggle('dusk', mode !== 'star');
+      }
+      initThemeOnLoad();
+      document.addEventListener('astro:after-swap', applySessionTheme);
     </script>
     <slot />
     <div class="bgm-player" id="bgm-player" transition:persist="bgm-player">
@@ -83,7 +96,7 @@ const ogImage = /^https?:\/\//.test(image)
         <span class="bgm-bars" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
     </div>
-    <script is:inline src="/site.js?v=20261226-3"></script>
+    <script is:inline src="/site.js?v=20261226-5"></script>
     <script is:inline src="/sky-canvas.js?v=20261225-2"></script>
   </body>
 </html>
