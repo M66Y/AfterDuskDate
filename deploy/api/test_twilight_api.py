@@ -386,6 +386,247 @@ class TwilightApiTests(unittest.TestCase):
             mock.server_close()
             mt.join(timeout=2)
 
+    def test_hit_tracking_uv_dedup_validation_and_rate_limit(self):
+        # Valid hits from IP1 twice + IP2 once
+        for page, ip in (
+            ("/", "198.51.100.31"),
+            ("/archive/", "198.51.100.31"),
+            ("/notes/%E6%B5%8B%E8%AF%95-01", "198.51.100.32"),
+        ):
+            code, _, data = self.req(
+                "POST",
+                "/api/hit",
+                {"page": page},
+                {"CF-Connecting-IP": ip, "Origin": "https://afterdusk.date"},
+            )
+            self.assertEqual(code, 200)
+            self.assertTrue(data["ok"])
+
+        # Invalid pages rejected (/stats is not in public hit allowlist)
+        for bad in ("/stats", "/admin", "/notes/../x"):
+            code, _, data = self.req(
+                "POST",
+                "/api/hit",
+                {"page": bad},
+                {"CF-Connecting-IP": "198.51.100.33"},
+            )
+            self.assertEqual(code, 400)
+            self.assertEqual(data["error"], "invalid_page")
+
+        # Forbidden origin
+        code_o, _, data_o = self.req(
+            "POST",
+            "/api/hit",
+            {"page": "/"},
+            {"CF-Connecting-IP": "198.51.100.33", "Origin": "https://evil.example"},
+        )
+        self.assertEqual(code_o, 403)
+        self.assertEqual(data_o["error"], "forbidden_origin")
+
+        # Check public stats reflects PV=3, UV=2
+        code_s, _, stats = self.req("GET", "/api/stats")
+        self.assertEqual(code_s, 200)
+        self.assertTrue(stats["ok"])
+        self.assertEqual(stats["main"]["total_pv"], 3)
+        self.assertEqual(stats["main"]["total_uv"], 2)
+        self.assertEqual(stats["main"]["today_pv"], 3)
+        self.assertEqual(stats["main"]["today_uv"], 2)
+        self.assertEqual(len(stats["main"]["series_7d"]), 7)
+
+        # HEAD /api/stats
+        code_h, _, data_h = self.req("HEAD", "/api/stats")
+        self.assertEqual(code_h, 200)
+        self.assertIsNone(data_h)
+
+        # Hit rate limit
+        self.api.HIT_LIMIT = 2
+        self.api._ip_hits.clear()
+        for expected in (200, 200, 429):
+            c, _, _ = self.req(
+                "POST",
+                "/api/hit",
+                {"page": "/"},
+                {"CF-Connecting-IP": "198.51.100.34"},
+            )
+            self.assertEqual(c, expected)
+
+    def test_public_stats_sanitizes_runtime_stats_and_detail_auth(self):
+        rt_path = os.path.join(self.tmpdir.name, "runtime_stats.json")
+        self.api.RUNTIME_STATS_PATH = rt_path
+        sample_rt = {
+            "collected_at": "2026.12.25 18:00",
+            "navidrome": {
+                "songs": 21,
+                "albums": 18,
+                "artists": 12,
+                "total_plays": 42,
+                "top_tracks": [
+                    {"title": f"Song {i}", "artist": "Artist", "album": "Alb", "play_count": 10 - i}
+                    for i in range(7)
+                ],
+                "recent_plays": [
+                    {"title": "Song 0", "artist": "Artist", "album": "Alb", "play_count": 10, "play_date": "2026.12.25 17:55"}
+                ],
+                "users": [
+                    {"user_name": "lin", "name": "Lin", "is_admin": True, "last_login": "2026.12.25 17:00", "last_access": "2026.12.25 17:55"}
+                ],
+            },
+            "nginx": {
+                "music_hits_7d": 15,
+                "stream_hits_7d": 28,
+                "music_4xx_7d": 1,
+                "music_5xx_7d": 0,
+                "music_series_7d": [
+                    {"day": "2026-12-25", "label": "12.25", "page": 15, "login": 2, "stream": 28}
+                ],
+            },
+            "system": {
+                "uptime_sec": 7200,
+                "uptime_str": "2 小时 0 分",
+                "load_avg": "0.10 / 0.12 / 0.08",
+                "mem_used_mb": 420,
+                "mem_total_mb": 2048,
+                "mem_pct": 20.5,
+                "disk_used_gb": 6.4,
+                "disk_total_gb": 29.0,
+                "disk_pct": 22.1,
+                "cpu_temp_c": 46.2,
+                "services": {
+                    "nginx": "active",
+                    "twilight-api": "active",
+                    "navidrome": "active",
+                    "cloudflared": "active",
+                    "twilight-backup.timer": "active",
+                    "twilight-stats.timer": "active",
+                },
+            },
+        }
+        with open(rt_path, "w", encoding="utf-8") as fh:
+            json.dump(sample_rt, fh)
+        self.api._stats_cache["data"] = None
+
+        # Public stats must NOT expose users or recent_plays, and truncates top_tracks to 5
+        code, _, pub = self.req("GET", "/api/stats")
+        self.assertEqual(code, 200)
+        self.assertTrue(pub["music"]["available"])
+        self.assertEqual(len(pub["music"]["top_tracks"]), 5)
+        self.assertNotIn("users", pub["music"])
+        self.assertNotIn("recent_plays", pub["music"])
+        self.assertEqual(pub["system"]["core_services_ok"], 4)
+        self.assertEqual(pub["system"]["core_services_total"], 4)
+
+        # Detail endpoint returns 503 when ADMIN_TOKEN not configured
+        self.api.ADMIN_TOKEN = ""
+        code_503, _, data_503 = self.req("GET", "/api/stats/detail")
+        self.assertEqual(code_503, 503)
+        self.assertEqual(data_503["error"], "admin_not_configured")
+
+        # Configure ADMIN_TOKEN and test brute-force lock + valid Bearer unlock
+        self.api.ADMIN_TOKEN = "unit-test-secret-token-xyz"
+        self.api._auth_fails.clear()
+        for _ in range(5):
+            c401, _, d401 = self.req(
+                "GET",
+                "/api/stats/detail",
+                headers={"CF-Connecting-IP": "198.51.100.40", "Authorization": "Bearer wrong"},
+            )
+            self.assertEqual(c401, 401)
+            self.assertEqual(d401["error"], "unauthorized")
+
+        c429, _, d429 = self.req(
+            "GET",
+            "/api/stats/detail",
+            headers={"CF-Connecting-IP": "198.51.100.40", "Authorization": "Bearer unit-test-secret-token-xyz"},
+        )
+        self.assertEqual(c429, 429)
+        self.assertEqual(d429["error"], "auth_locked")
+
+        # Add a hit and a comment, then fetch detail from an unlocked IP with valid Bearer token
+        self.req("POST", "/api/hit", {"page": "/"}, {"CF-Connecting-IP": "198.51.100.41"})
+        self.req(
+            "POST",
+            "/api/comments",
+            {"page": "/", "name": "访客甲", "message": "观测台测试留言"},
+            {"CF-Connecting-IP": "198.51.100.41"},
+        )
+        c200, _, detail = self.req(
+            "GET",
+            "/api/stats/detail",
+            headers={"CF-Connecting-IP": "198.51.100.42", "Authorization": "Bearer unit-test-secret-token-xyz"},
+        )
+        self.assertEqual(c200, 200)
+        self.assertTrue(detail["ok"])
+        self.assertEqual(detail["top_pages"][0]["page"], "/")
+        self.assertEqual(detail["recent_comments"][0]["name"], "访客甲")
+        self.assertNotIn("ip_hash", detail["recent_comments"][0])
+        self.assertEqual(len(detail["music_detail"]["users"]), 1)
+        self.assertEqual(len(detail["music_detail"]["top_tracks"]), 7)
+        self.assertEqual(detail["system_detail"]["cpu_temp_c"], 46.2)
+
+    def test_collect_stats_script_navidrome_and_incremental_nginx_log(self):
+        script_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "scripts", "collect-stats.py")
+        )
+        spec = importlib.util.spec_from_file_location("collect_stats", script_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        nd_db = os.path.join(self.tmpdir.name, "navidrome.db")
+        conn = sqlite3.connect(nd_db)
+        conn.executescript(
+            """
+            CREATE TABLE media_file (id TEXT PRIMARY KEY, title TEXT, artist TEXT, album TEXT);
+            CREATE TABLE album (id TEXT PRIMARY KEY);
+            CREATE TABLE artist (id TEXT PRIMARY KEY);
+            CREATE TABLE annotation (item_id TEXT, item_type TEXT, play_count INTEGER, play_date TEXT);
+            CREATE TABLE user (user_name TEXT, name TEXT, password TEXT, is_admin INTEGER, last_login_at TEXT, last_access_at TEXT);
+            INSERT INTO media_file VALUES ('m1', 'かたわれ時', 'RADWIMPS', '君の名は。');
+            INSERT INTO album VALUES ('a1');
+            INSERT INTO artist VALUES ('ar1');
+            INSERT INTO annotation VALUES ('m1', 'media_file', 7, '2026-12-25T10:00:00Z');
+            INSERT INTO user VALUES ('lin', 'Johnny Lin', 'NEVER_LEAK_THIS_HASH', 1, '2026-12-25T09:00:00Z', '2026-12-25T10:05:00Z');
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        log_path = os.path.join(self.tmpdir.name, "music_access.log")
+        cursor_path = os.path.join(self.tmpdir.name, "cursor.json")
+        out_path = os.path.join(self.tmpdir.name, "runtime_stats.json")
+        now_cst = mod.datetime.datetime.now(tz=mod.CST_TZ)
+        log_dt = now_cst.strftime("%d/%b/%Y:%H:%M:%S +0800")
+
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write(f'127.0.0.1 - - [{log_dt}] "GET /app/ HTTP/1.1" 200 1234 "-" "UA"\n')
+            fh.write(f'127.0.0.1 - - [{log_dt}] "POST /auth/login HTTP/1.1" 200 100 "-" "UA"\n')
+            fh.write(f'127.0.0.1 - - [{log_dt}] "GET /rest/stream?id=m1 HTTP/1.1" 206 9999 "-" "UA"\n')
+
+        mod.ND_DB = nd_db
+        mod.MUSIC_LOG = log_path
+        mod.CURSOR_PATH = cursor_path
+        mod.OUT_PATH = out_path
+
+        nd_res = mod.collect_navidrome()
+        self.assertEqual(nd_res["songs"], 1)
+        self.assertEqual(nd_res["total_plays"], 7)
+        self.assertEqual(nd_res["users"][0]["user_name"], "lin")
+        self.assertNotIn("NEVER_LEAK_THIS_HASH", json.dumps(nd_res))
+
+        # Run 1: reads 3 lines
+        c1, ng1 = mod.collect_music_nginx()
+        mod.atomic_write_json(cursor_path, c1, 0o600, "root")
+        self.assertEqual(ng1["music_hits_7d"], 1)
+        self.assertEqual(ng1["stream_hits_7d"], 1)
+
+        # Run 2: append 1 stream + 1 404 line -> increments cleanly without recounting
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(f'127.0.0.1 - - [{log_dt}] "GET /rest/stream?id=m1 HTTP/1.1" 200 9999 "-" "UA"\n')
+            fh.write(f'127.0.0.1 - - [{log_dt}] "GET /nope HTTP/1.1" 404 123 "-" "UA"\n')
+        c2, ng2 = mod.collect_music_nginx()
+        self.assertEqual(ng2["music_hits_7d"], 1)
+        self.assertEqual(ng2["stream_hits_7d"], 2)
+        self.assertEqual(ng2["music_4xx_7d"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

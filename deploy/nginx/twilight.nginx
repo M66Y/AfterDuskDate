@@ -60,6 +60,7 @@ server {
     listen [::]:80;
     server_name music.afterdusk.date;
 
+    access_log /var/log/nginx/music_access.log;
     client_max_body_size 50M;
 
     # Custom twilight CSS theme for Navidrome

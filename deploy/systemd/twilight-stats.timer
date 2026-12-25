@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Twilight stats collector every 5 minutes
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

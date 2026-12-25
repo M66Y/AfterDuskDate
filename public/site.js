@@ -913,6 +913,522 @@
         on(btn, 'pointerleave', () => { btn.style.transform = ''; });
       });
     }
+
+    // Privacy-safe page hit tracking for public pages (skips /stats and 404)
+    trackPageHit();
+
+    // Observatory dashboard (/stats/)
+    if ($('#stats-root')) {
+      initStatsPage();
+    }
+  }
+
+  function trackPageHit() {
+    const rawPath = location.pathname.replace(/\/$/, '') || '/';
+    let pagePath = rawPath;
+    try { pagePath = decodeURIComponent(rawPath); } catch { }
+    const isPublic = pagePath === '/' || pagePath === '/archive' || pagePath.startsWith('/notes/');
+    if (!isPublic) return;
+    if (document.title.includes('404')) return;
+    const now = Date.now();
+    const prev = window.__twilightLastHit;
+    if (prev && prev.page === pagePath && now - prev.ts < 15000) return;
+    window.__twilightLastHit = { page: pagePath, ts: now };
+    fetch('/api/hit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: pagePath }),
+      keepalive: true,
+    }).catch(() => { });
+  }
+
+  function initStatsPage() {
+    const TOKEN_KEY = 'twilight-stats-token';
+    const setText = (sel, text) => {
+      const el = $(sel);
+      if (el) el.textContent = String(text);
+    };
+    const fmtNum = (n) => {
+      const num = Number(n);
+      return Number.isFinite(num) ? num.toLocaleString('zh-CN') : '--';
+    };
+
+    const renderSvgChart = (container, series) => {
+      if (!container) return;
+      if (!Array.isArray(series) || !series.length) {
+        const p = document.createElement('p');
+        p.className = 'stats-empty';
+        p.textContent = '暂无近 7 天访问数据';
+        container.replaceChildren(p);
+        return;
+      }
+      const NS = 'http://www.w3.org/2000/svg';
+      const svgEl = (tag, attrs = {}) => {
+        const node = document.createElementNS(NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+        return node;
+      };
+      const W = 560, H = 220;
+      const padL = 38, padR = 18, padT = 18, padB = 34;
+      const innerW = W - padL - padR;
+      const innerH = H - padT - padB;
+      const maxVal = Math.max(4, ...series.map((d) => Math.max(Number(d.pv) || 0, Number(d.uv) || 0)));
+      const ceilMax = Math.ceil(maxVal / 4) * 4;
+      const xAt = (i) => (series.length === 1 ? padL + innerW / 2 : padL + (i / (series.length - 1)) * innerW);
+      const yAt = (v) => padT + innerH - (Math.max(0, Number(v) || 0) / ceilMax) * innerH;
+
+      const svg = svgEl('svg', {
+        class: 'stats-svg',
+        viewBox: `0 0 ${W} ${H}`,
+        role: 'img',
+        'aria-label': '近 7 天 PV 与 UV 趋势折线图',
+      });
+
+      const defs = svgEl('defs');
+      const grad = svgEl('linearGradient', { id: 'stats-pv-area', x1: '0', y1: '0', x2: '0', y2: '1' });
+      grad.append(
+        svgEl('stop', { offset: '0%', 'stop-color': '#c83e54', 'stop-opacity': '0.24' }),
+        svgEl('stop', { offset: '100%', 'stop-color': '#c83e54', 'stop-opacity': '0.01' })
+      );
+      defs.append(grad);
+      svg.append(defs);
+
+      // Horizontal grid lines + y-axis labels
+      for (let step = 0; step <= 4; step++) {
+        const val = Math.round((ceilMax * step) / 4);
+        const y = yAt(val);
+        svg.append(svgEl('line', {
+          x1: padL, y1: y.toFixed(1), x2: W - padR, y2: y.toFixed(1),
+          stroke: 'rgba(32, 40, 64, 0.11)', 'stroke-width': '1',
+          'stroke-dasharray': step === 0 ? '' : '3 3',
+        }));
+        const label = svgEl('text', {
+          x: padL - 8, y: (y + 4).toFixed(1),
+          'text-anchor': 'end', fill: '#6b748d', 'font-size': '11',
+        });
+        label.textContent = String(val);
+        svg.append(label);
+      }
+
+      const pvPts = series.map((d, i) => [xAt(i), yAt(d.pv)]);
+      const uvPts = series.map((d, i) => [xAt(i), yAt(d.uv)]);
+      const lineD = (pts) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+      const areaD = `${lineD(pvPts)} L${pvPts[pvPts.length - 1][0].toFixed(1)} ${(padT + innerH).toFixed(1)} L${pvPts[0][0].toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
+
+      svg.append(svgEl('path', { d: areaD, fill: 'url(#stats-pv-area)' }));
+      svg.append(svgEl('path', {
+        d: lineD(pvPts), fill: 'none', stroke: '#c83e54', 'stroke-width': '2.4',
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      }));
+      svg.append(svgEl('path', {
+        d: lineD(uvPts), fill: 'none', stroke: '#3d6fb6', 'stroke-width': '2.2',
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': '5 3',
+      }));
+
+      series.forEach((d, i) => {
+        const [px, py] = pvPts[i];
+        const [ux, uy] = uvPts[i];
+        const dotPv = svgEl('circle', { cx: px.toFixed(1), cy: py.toFixed(1), r: '4', fill: '#c83e54', stroke: '#fff', 'stroke-width': '1.6' });
+        const titlePv = svgEl('title');
+        titlePv.textContent = `${d.day} · PV ${d.pv} / UV ${d.uv}`;
+        dotPv.append(titlePv);
+        svg.append(dotPv);
+
+        const dotUv = svgEl('circle', { cx: ux.toFixed(1), cy: uy.toFixed(1), r: '3.5', fill: '#3d6fb6', stroke: '#fff', 'stroke-width': '1.4' });
+        const titleUv = svgEl('title');
+        titleUv.textContent = `${d.day} · UV ${d.uv}`;
+        dotUv.append(titleUv);
+        svg.append(dotUv);
+
+        const xLbl = svgEl('text', {
+          x: px.toFixed(1), y: (H - 10).toFixed(1),
+          'text-anchor': 'middle', fill: '#545e78', 'font-size': '11',
+        });
+        xLbl.textContent = d.label || d.day.slice(5);
+        svg.append(xLbl);
+      });
+
+      container.replaceChildren(svg);
+    };
+
+    const renderTrackList = (listEl, tracks, emptyText = '暂时还没有播放排行数据') => {
+      if (!listEl) return;
+      if (!Array.isArray(tracks) || !tracks.length) {
+        const li = document.createElement('li');
+        li.className = 'stats-empty';
+        li.textContent = emptyText;
+        listEl.replaceChildren(li);
+        return;
+      }
+      const nodes = tracks.map((t, idx) => {
+        const li = document.createElement('li');
+        li.className = 'stats-track-item';
+        const rank = document.createElement('span');
+        rank.className = 'stats-rank';
+        rank.textContent = String(idx + 1);
+        const meta = document.createElement('div');
+        meta.className = 'stats-track-meta';
+        const title = document.createElement('span');
+        title.className = 'stats-track-title';
+        title.textContent = t.title || '未知曲目';
+        const artist = document.createElement('span');
+        artist.className = 'stats-track-artist';
+        artist.textContent = t.artist || '未知歌手';
+        meta.append(title, artist);
+        const badge = document.createElement('span');
+        badge.className = 'stats-play-badge';
+        badge.textContent = `${fmtNum(t.play_count)} 次`;
+        li.append(rank, meta, badge);
+        return li;
+      });
+      listEl.replaceChildren(...nodes);
+    };
+
+    const loadPublicStats = async () => {
+      try {
+        const resp = await fetchWithTimeout('/api/stats', { cache: 'no-store' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (!data?.ok) throw new Error('invalid payload');
+
+        setText('#stats-updated', `最近更新：${data.updated_at || '--'}`);
+        const main = data.main || {};
+        setText('#kpi-pv', fmtNum(main.total_pv));
+        setText(
+          '#kpi-pv-sub',
+          `今日 ${fmtNum(main.today_pv)} PV · ${fmtNum(main.today_uv)} UV（累计 ${fmtNum(main.total_uv)} UV）`
+        );
+        setText('#kpi-comments', fmtNum(main.total_comments));
+
+        const music = data.music || {};
+        if (music.available) {
+          setText('#kpi-music-plays', `${fmtNum(music.total_plays)} 次播放`);
+          setText(
+            '#kpi-music-sub',
+            `曲目 ${fmtNum(music.songs)} · 专辑 ${fmtNum(music.albums)} · 艺人 ${fmtNum(music.artists)}`
+          );
+        } else {
+          setText('#kpi-music-plays', '等待采集');
+          setText('#kpi-music-sub', 'Navidrome 统计尚未生成快照');
+        }
+        setText(
+          '#stats-music-7d',
+          `近 7 天音乐站页面访问 ${fmtNum(music.music_hits_7d)} · 音频播放流 ${fmtNum(music.stream_hits_7d)}`
+        );
+
+        const sys = data.system || {};
+        if (sys.available) {
+          setText('#kpi-uptime', sys.uptime_str || '--');
+          setText('#kpi-services-sub', `核心服务 ${sys.core_services_ok} / ${sys.core_services_total} 在线`);
+        } else {
+          setText('#kpi-uptime', '等待采集');
+          setText('#kpi-services-sub', '定时采集器尚未运行');
+        }
+
+        renderSvgChart($('#stats-chart'), main.series_7d || []);
+        renderTrackList($('#stats-top-tracks'), music.top_tracks || []);
+      } catch {
+        setText('#stats-updated', '暂未连接到 RK3566 观测接口（本地预览模式）');
+        renderSvgChart($('#stats-chart'), []);
+        renderTrackList($('#stats-top-tracks'), [], '未连接线上统计接口');
+      }
+    };
+
+    const setBar = (sel, pct) => {
+      const el = $(sel);
+      if (el) el.style.width = `${Math.max(0, Math.min(100, Number(pct) || 0)).toFixed(1)}%`;
+    };
+
+    const renderDetail = (data) => {
+      const panel = $('#stats-detail-panel');
+      if (!panel) return;
+      panel.hidden = false;
+      setText('#detail-collected-at', `采样时间：${data.collected_at || '--'}`);
+
+      // Hardware & services
+      const sy = data.system_detail || {};
+      const tempVal = sy.cpu_temp_c != null ? `${sy.cpu_temp_c} °C` : '不可用';
+      setText('#hw-temp', tempVal);
+      setBar('#hw-temp-bar', sy.cpu_temp_c != null ? (Number(sy.cpu_temp_c) / 85) * 100 : 0);
+      setText('#hw-load', `平均负载（1/5/15m）：${sy.load_avg || '--'}`);
+
+      setText('#hw-mem', `${sy.mem_pct ?? '--'}%`);
+      setBar('#hw-mem-bar', sy.mem_pct || 0);
+      setText('#hw-mem-sub', `${fmtNum(sy.mem_used_mb)} / ${fmtNum(sy.mem_total_mb)} MB`);
+
+      setText('#hw-disk', `${sy.disk_pct ?? '--'}%`);
+      setBar('#hw-disk-bar', sy.disk_pct || 0);
+      setText('#hw-disk-sub', `${sy.disk_used_gb ?? '--'} / ${sy.disk_total_gb ?? '--'} GB`);
+
+      const svcWrap = $('#detail-services');
+      if (svcWrap) {
+        const svcs = sy.services || {};
+        const badges = Object.entries(svcs).map(([unit, st]) => {
+          const span = document.createElement('span');
+          const active = st === 'active';
+          span.className = `stats-svc-badge ${active ? 'is-active' : 'is-down'}`;
+          const dot = document.createElement('i');
+          const label = document.createElement('span');
+          label.textContent = `${unit}: ${st}`;
+          span.append(dot, label);
+          return span;
+        });
+        svcWrap.replaceChildren(...badges);
+      }
+
+      // Top 15 pages
+      const pagesBody = $('#detail-top-pages');
+      if (pagesBody) {
+        const rows = data.top_pages || [];
+        if (!rows.length) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 3;
+          td.className = 'stats-empty';
+          td.textContent = '暂无页面访问记录';
+          tr.append(td);
+          pagesBody.replaceChildren(tr);
+        } else {
+          pagesBody.replaceChildren(...rows.map((r) => {
+            const tr = document.createElement('tr');
+            const tdPage = document.createElement('td');
+            tdPage.textContent = r.page;
+            const tdTotal = document.createElement('td');
+            tdTotal.className = 'num';
+            tdTotal.textContent = fmtNum(r.total_pv);
+            const td7 = document.createElement('td');
+            td7.className = 'num';
+            td7.textContent = fmtNum(r.pv_7d);
+            tr.append(tdPage, tdTotal, td7);
+            return tr;
+          }));
+        }
+      }
+
+      // Recent comments
+      const commentsEl = $('#detail-comments');
+      if (commentsEl) {
+        const list = data.recent_comments || [];
+        if (!list.length) {
+          const li = document.createElement('li');
+          li.className = 'stats-empty';
+          li.textContent = '暂无公开留言';
+          commentsEl.replaceChildren(li);
+        } else {
+          commentsEl.replaceChildren(...list.map((c) => {
+            const li = document.createElement('li');
+            li.className = 'stats-comment-item';
+            const meta = document.createElement('div');
+            meta.className = 'stats-comment-meta';
+            const author = document.createElement('strong');
+            author.textContent = c.name || '旅人';
+            const info = document.createElement('span');
+            info.textContent = `${c.page} · ${c.label}`;
+            meta.append(author, info);
+            const body = document.createElement('p');
+            body.className = 'stats-comment-body';
+            body.textContent = c.message || '';
+            li.append(meta, body);
+            return li;
+          }));
+        }
+      }
+
+      const md = data.music_detail || {};
+
+      // Navidrome users
+      const usersBody = $('#detail-music-users');
+      if (usersBody) {
+        const users = md.users || [];
+        if (!users.length) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 4;
+          td.className = 'stats-empty';
+          td.textContent = '暂无 Navidrome 账号数据';
+          tr.append(td);
+          usersBody.replaceChildren(tr);
+        } else {
+          usersBody.replaceChildren(...users.map((u) => {
+            const tr = document.createElement('tr');
+            const tdName = document.createElement('td');
+            tdName.textContent = u.name && u.name !== u.user_name ? `${u.user_name} (${u.name})` : u.user_name;
+            const tdRole = document.createElement('td');
+            const pill = document.createElement('span');
+            pill.className = `stats-role-pill ${u.is_admin ? 'is-admin' : ''}`;
+            pill.textContent = u.is_admin ? '管理员' : '普通用户';
+            tdRole.append(pill);
+            const tdLogin = document.createElement('td');
+            tdLogin.textContent = u.last_login || '--';
+            const tdAcc = document.createElement('td');
+            tdAcc.textContent = u.last_access || '--';
+            tr.append(tdName, tdRole, tdLogin, tdAcc);
+            return tr;
+          }));
+        }
+      }
+
+      // Recent plays
+      const recentEl = $('#detail-recent-plays');
+      if (recentEl) {
+        const plays = md.recent_plays || [];
+        if (!plays.length) {
+          const li = document.createElement('li');
+          li.className = 'stats-empty';
+          li.textContent = '暂无最近播放记录';
+          recentEl.replaceChildren(li);
+        } else {
+          recentEl.replaceChildren(...plays.map((p) => {
+            const li = document.createElement('li');
+            li.className = 'stats-recent-item';
+            const title = document.createElement('span');
+            title.className = 'stats-track-title';
+            title.textContent = `${p.title || '未知曲目'} · ${p.artist || '未知歌手'}`;
+            const meta = document.createElement('div');
+            meta.className = 'stats-recent-meta';
+            const left = document.createElement('span');
+            left.textContent = p.album || '';
+            const right = document.createElement('span');
+            right.textContent = `${fmtNum(p.play_count)} 次 · ${p.play_date || '--'}`;
+            meta.append(left, right);
+            li.append(title, meta);
+            return li;
+          }));
+        }
+      }
+
+      // Music Nginx 7d
+      setText('#detail-music-errors', `4xx: ${fmtNum(md.nginx_music_4xx_7d)} · 5xx: ${fmtNum(md.nginx_music_5xx_7d)}`);
+      const ngBody = $('#detail-music-nginx');
+      if (ngBody) {
+        const rows = md.nginx_music_7d || [];
+        if (!rows.length) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 4;
+          td.className = 'stats-empty';
+          td.textContent = '暂无音乐站日志记录';
+          tr.append(td);
+          ngBody.replaceChildren(tr);
+        } else {
+          ngBody.replaceChildren(...rows.map((r) => {
+            const tr = document.createElement('tr');
+            const tdD = document.createElement('td');
+            tdD.textContent = r.day;
+            const tdP = document.createElement('td');
+            tdP.className = 'num';
+            tdP.textContent = fmtNum(r.page);
+            const tdL = document.createElement('td');
+            tdL.className = 'num';
+            tdL.textContent = fmtNum(r.login);
+            const tdS = document.createElement('td');
+            tdS.className = 'num';
+            tdS.textContent = fmtNum(r.stream);
+            tr.append(tdD, tdP, tdL, tdS);
+            return tr;
+          }));
+        }
+      }
+
+      // Full Top 10 tracks
+      renderTrackList($('#detail-top-tracks-full'), md.top_tracks || [], '暂无播放统计');
+    };
+
+    const form = $('#stats-unlock-form');
+    const tokenInput = $('#stats-token-input');
+    const unlockBtn = $('#stats-unlock-btn');
+    const lockBtn = $('#stats-lock-btn');
+    const authStatus = $('#stats-auth-status');
+    const detailPanel = $('#stats-detail-panel');
+
+    const setAuthMsg = (msg, kind = '') => {
+      if (!authStatus) return;
+      authStatus.textContent = msg;
+      authStatus.classList.toggle('is-error', kind === 'error');
+      authStatus.classList.toggle('is-ok', kind === 'ok');
+    };
+
+    const getStoredToken = () => {
+      try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+    };
+    const setStoredToken = (tok) => {
+      try {
+        if (tok) sessionStorage.setItem(TOKEN_KEY, tok);
+        else sessionStorage.removeItem(TOKEN_KEY);
+      } catch { }
+    };
+
+    const unlockWithToken = async (token, silentFail = false) => {
+      const cleaned = String(token || '').trim();
+      if (!cleaned) {
+        if (!silentFail) setAuthMsg('请输入站主观测口令。', 'error');
+        return false;
+      }
+      if (unlockBtn) unlockBtn.disabled = true;
+      try {
+        const resp = await fetchWithTimeout('/api/stats/detail', {
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${cleaned}` },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data?.ok) {
+          setStoredToken(cleaned);
+          if (tokenInput) tokenInput.value = '';
+          if (lockBtn) lockBtn.hidden = false;
+          setAuthMsg('已解锁站主观测详情（仅当前标签页有效）。', 'ok');
+          renderDetail(data);
+          return true;
+        }
+        if (resp.status === 503) {
+          setAuthMsg('服务端尚未配置 TWILIGHT_ADMIN_TOKEN，请先在 RK3566 运行部署脚本。', 'error');
+        } else if (resp.status === 429) {
+          setAuthMsg(`口令错误次数过多，已暂时锁定 ${data.wait || 300} 秒。`, 'error');
+        } else if (resp.status === 401) {
+          setStoredToken('');
+          if (detailPanel) detailPanel.hidden = true;
+          if (lockBtn) lockBtn.hidden = true;
+          if (!silentFail) setAuthMsg('口令不正确，请检查后重试。', 'error');
+        } else {
+          setAuthMsg('详情接口暂不可用，请稍后再试。', 'error');
+        }
+      } catch {
+        if (!silentFail) setAuthMsg('无法连接到观测详情接口（请确认线上服务正常）。', 'error');
+      } finally {
+        if (unlockBtn) unlockBtn.disabled = false;
+      }
+      return false;
+    };
+
+    if (form) {
+      on(form, 'submit', (e) => {
+        e.preventDefault();
+        unlockWithToken(tokenInput?.value || '', false);
+      });
+    }
+
+    if (lockBtn) {
+      on(lockBtn, 'click', () => {
+        setStoredToken('');
+        if (detailPanel) detailPanel.hidden = true;
+        lockBtn.hidden = true;
+        setAuthMsg('已锁定并清除当前标签页的口令缓存。', '');
+      });
+    }
+
+    const refreshBtn = $('#stats-refresh');
+    if (refreshBtn) {
+      on(refreshBtn, 'click', () => {
+        loadPublicStats();
+        const saved = getStoredToken();
+        if (saved) unlockWithToken(saved, true);
+      });
+    }
+
+    loadPublicStats();
+    const saved = getStoredToken();
+    if (saved) {
+      unlockWithToken(saved, true);
+    }
   }
 
   // Persistent background music (かたわれ時 / 黄昏之时) — bound once across View Transitions

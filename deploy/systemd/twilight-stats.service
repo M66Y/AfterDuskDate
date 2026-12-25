@@ -1,0 +1,7 @@
+[Unit]
+Description=Collect sanitized RK3566, Navidrome, and Nginx stats for Twilight Observatory
+After=network.target navidrome.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/twilight/collect-stats.py

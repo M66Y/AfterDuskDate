@@ -4,6 +4,9 @@
 - /api/comments     : SQLite-backed anonymous comments with WAL, locks, page allowlist,
                       blocked-words cooldown, honeypot, Origin check, and global rate limit
 - /api/now-playing  : Thread-safe cached proxy to local Navidrome Subsonic getNowPlaying
+- /api/hit          : Privacy-safe daily PV/UV counter (POST, daily salted visitor hash)
+- /api/stats        : Public aggregated overview (GET / HEAD, 15s cache, zero PII)
+- /api/stats/detail : Owner-only detailed dashboard (GET / HEAD, Bearer token + brute-force lock)
 """
 import collections
 import contextlib
@@ -32,9 +35,17 @@ except Exception:
 HOST = os.environ.get("TWILIGHT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TWILIGHT_PORT", "8787"))
 DB_PATH = os.environ.get("TWILIGHT_DB", "/var/lib/twilight/comments.db")
+RUNTIME_STATS_PATH = os.environ.get(
+    "TWILIGHT_RUNTIME_STATS", "/var/lib/twilight/runtime_stats.json"
+)
+ADMIN_TOKEN = os.environ.get("TWILIGHT_ADMIN_TOKEN", "").strip()
 COOLDOWN_SEC = max(0, int(os.environ.get("TWILIGHT_COOLDOWN", "5")))
 GLOBAL_LIMIT = max(1, int(os.environ.get("TWILIGHT_GLOBAL_LIMIT", "20")))
 GLOBAL_WINDOW_SEC = max(1, int(os.environ.get("TWILIGHT_GLOBAL_WINDOW", "60")))
+HIT_LIMIT = max(1, int(os.environ.get("TWILIGHT_HIT_LIMIT", "30")))
+HIT_WINDOW_SEC = 60
+AUTH_FAIL_LIMIT = 5
+AUTH_FAIL_WINDOW_SEC = 300
 MAX_IP_ENTRIES = 10000
 
 BLOCKED_WORDS = [
@@ -79,8 +90,15 @@ _rate_lock = threading.Lock()
 _ip_last_post = collections.OrderedDict()
 _global_posts = collections.deque()
 
+_hit_lock = threading.Lock()
+_ip_hits = collections.OrderedDict()
+
+_auth_lock = threading.Lock()
+_auth_fails = collections.OrderedDict()
+
 _cache_lock = threading.Lock()
 _now_cache = {"ts": 0.0, "data": None}
+_stats_cache = {"ts": 0.0, "data": None}
 _last_np_err_ts = 0.0
 
 
@@ -117,6 +135,25 @@ def init_db() -> None:
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_comments_page ON comments(page, id DESC)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS page_daily (
+                day TEXT NOT NULL,
+                page TEXT NOT NULL,
+                pv INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, page)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS visitor_daily (
+                day TEXT NOT NULL,
+                ip_hash TEXT NOT NULL,
+                PRIMARY KEY (day, ip_hash)
+            )
+            """
         )
 
 
@@ -157,6 +194,11 @@ def format_cst_label(ts: int) -> str:
     return dt.strftime("%Y.%m.%d %H:%M")
 
 
+def format_cst_day(ts: float) -> str:
+    dt = datetime.datetime.fromtimestamp(ts, tz=CST_TZ)
+    return dt.strftime("%Y-%m-%d")
+
+
 def format_utc_iso(ts: int) -> str:
     dt = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -164,6 +206,11 @@ def format_utc_iso(ts: int) -> str:
 
 def hash_ip(ip: str) -> str:
     return hmac.new(_IP_SALT, ip.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
+def hash_daily_visitor(day: str, ip: str) -> str:
+    msg = f"uv:{day}:{ip}".encode("utf-8")
+    return hmac.new(_IP_SALT, msg, hashlib.sha256).hexdigest()[:16]
 
 
 def _prune_rate_state(now: float) -> None:
@@ -205,11 +252,249 @@ def check_and_record_rate(ip: str, now: float, count_global: bool = True):
         return True, 0
 
 
+def check_and_record_hit(ip: str, now: float) -> bool:
+    cutoff = now - HIT_WINDOW_SEC
+    with _hit_lock:
+        if len(_ip_hits) > 512:
+            while _ip_hits:
+                _, dq = next(iter(_ip_hits.items()))
+                if dq and dq[-1] >= cutoff:
+                    break
+                _ip_hits.popitem(last=False)
+        dq = _ip_hits.get(ip)
+        if dq is None:
+            dq = collections.deque()
+            _ip_hits[ip] = dq
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if len(dq) >= HIT_LIMIT:
+            return False
+        dq.append(now)
+        _ip_hits.move_to_end(ip)
+        while len(_ip_hits) > MAX_IP_ENTRIES:
+            _ip_hits.popitem(last=False)
+        return True
+
+
+def check_auth_lock(ip: str, now: float):
+    """Returns (locked: bool, wait_seconds: int)."""
+    cutoff = now - AUTH_FAIL_WINDOW_SEC
+    with _auth_lock:
+        dq = _auth_fails.get(ip)
+        if not dq:
+            return False, 0
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if not dq:
+            _auth_fails.pop(ip, None)
+            return False, 0
+        if len(dq) >= AUTH_FAIL_LIMIT:
+            wait = max(1, int(AUTH_FAIL_WINDOW_SEC - (now - dq[0])) + 1)
+            return True, wait
+        return False, 0
+
+
+def record_auth_fail(ip: str, now: float) -> None:
+    cutoff = now - AUTH_FAIL_WINDOW_SEC
+    with _auth_lock:
+        dq = _auth_fails.get(ip)
+        if dq is None:
+            dq = collections.deque()
+            _auth_fails[ip] = dq
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        dq.append(now)
+        _auth_fails.move_to_end(ip)
+        while len(_auth_fails) > 2048:
+            _auth_fails.popitem(last=False)
+
+
+def clear_auth_fail(ip: str) -> None:
+    with _auth_lock:
+        _auth_fails.pop(ip, None)
+
+
 def is_origin_allowed(origin: str) -> bool:
     if not origin:
         return True
     norm = origin.strip().rstrip("/").lower()
     return norm in ALLOWED_ORIGINS
+
+
+def load_runtime_stats():
+    try:
+        with open(RUNTIME_STATS_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _last_n_days(n: int, now: float):
+    today = datetime.datetime.fromtimestamp(now, tz=CST_TZ).date()
+    return [
+        (today - datetime.timedelta(days=offset)).strftime("%Y-%m-%d")
+        for offset in range(n - 1, -1, -1)
+    ]
+
+
+def build_public_stats(now: float):
+    with _cache_lock:
+        if _stats_cache["data"] is not None and (now - _stats_cache["ts"]) < 15.0:
+            return _stats_cache["data"]
+
+    days = _last_n_days(7, now)
+    today = days[-1]
+    start_day = days[0]
+
+    with contextlib.closing(open_db()) as conn:
+        total_pv = int(conn.execute("SELECT COALESCE(SUM(pv), 0) FROM page_daily").fetchone()[0])
+        total_uv = int(conn.execute("SELECT COUNT(*) FROM visitor_daily").fetchone()[0])
+        today_pv = int(
+            conn.execute(
+                "SELECT COALESCE(SUM(pv), 0) FROM page_daily WHERE day = ?", (today,)
+            ).fetchone()[0]
+        )
+        today_uv = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM visitor_daily WHERE day = ?", (today,)
+            ).fetchone()[0]
+        )
+        total_comments = int(conn.execute("SELECT COUNT(*) FROM comments").fetchone()[0])
+        pv_rows = dict(
+            conn.execute(
+                "SELECT day, SUM(pv) FROM page_daily WHERE day >= ? GROUP BY day",
+                (start_day,),
+            ).fetchall()
+        )
+        uv_rows = dict(
+            conn.execute(
+                "SELECT day, COUNT(*) FROM visitor_daily WHERE day >= ? GROUP BY day",
+                (start_day,),
+            ).fetchall()
+        )
+
+    series_7d = [
+        {
+            "day": d,
+            "label": d[5:].replace("-", "."),
+            "pv": int(pv_rows.get(d, 0) or 0),
+            "uv": int(uv_rows.get(d, 0) or 0),
+        }
+        for d in days
+    ]
+
+    rt = load_runtime_stats() or {}
+    nd_pub = rt.get("navidrome") if isinstance(rt.get("navidrome"), dict) else {}
+    ng_pub = rt.get("nginx") if isinstance(rt.get("nginx"), dict) else {}
+    sys_pub = rt.get("system") if isinstance(rt.get("system"), dict) else {}
+
+    top_tracks = []
+    for item in (nd_pub.get("top_tracks") or [])[:5]:
+        if isinstance(item, dict):
+            top_tracks.append(
+                {
+                    "title": str(item.get("title", "")),
+                    "artist": str(item.get("artist", "")),
+                    "play_count": int(item.get("play_count", 0) or 0),
+                }
+            )
+
+    services_map = sys_pub.get("services") if isinstance(sys_pub.get("services"), dict) else {}
+    core_keys = ("nginx", "twilight-api", "navidrome", "cloudflared")
+    core_ok = sum(1 for k in core_keys if services_map.get(k) == "active")
+
+    data = {
+        "ok": True,
+        "updated_at": rt.get("collected_at") or format_cst_label(int(now)),
+        "admin_configured": bool(ADMIN_TOKEN),
+        "main": {
+            "total_pv": total_pv,
+            "total_uv": total_uv,
+            "today_pv": today_pv,
+            "today_uv": today_uv,
+            "total_comments": total_comments,
+            "series_7d": series_7d,
+        },
+        "music": {
+            "available": bool(nd_pub),
+            "songs": int(nd_pub.get("songs", 0) or 0),
+            "albums": int(nd_pub.get("albums", 0) or 0),
+            "artists": int(nd_pub.get("artists", 0) or 0),
+            "total_plays": int(nd_pub.get("total_plays", 0) or 0),
+            "top_tracks": top_tracks,
+            "music_hits_7d": int(ng_pub.get("music_hits_7d", 0) or 0),
+            "stream_hits_7d": int(ng_pub.get("stream_hits_7d", 0) or 0),
+        },
+        "system": {
+            "available": bool(sys_pub),
+            "uptime_str": str(sys_pub.get("uptime_str", "")),
+            "core_services_ok": core_ok,
+            "core_services_total": len(core_keys),
+        },
+    }
+
+    with _cache_lock:
+        _stats_cache["ts"] = now
+        _stats_cache["data"] = data
+    return data
+
+
+def build_detail_stats(now: float):
+    days = _last_n_days(7, now)
+    start_day = days[0]
+
+    with contextlib.closing(open_db()) as conn:
+        top_pages_rows = conn.execute(
+            """
+            SELECT page,
+                   SUM(pv) AS total_pv,
+                   SUM(CASE WHEN day >= ? THEN pv ELSE 0 END) AS pv_7d
+            FROM page_daily
+            GROUP BY page
+            ORDER BY total_pv DESC
+            LIMIT 15
+            """,
+            (start_day,),
+        ).fetchall()
+        recent_comments_rows = conn.execute(
+            """
+            SELECT id, page, name, label, message
+            FROM comments
+            ORDER BY id DESC
+            LIMIT 10
+            """
+        ).fetchall()
+
+    top_pages = [
+        {"page": r[0], "total_pv": int(r[1]), "pv_7d": int(r[2])}
+        for r in top_pages_rows
+    ]
+    recent_comments = [
+        {"id": r[0], "page": r[1], "name": r[2], "label": r[3], "message": r[4]}
+        for r in recent_comments_rows
+    ]
+
+    rt = load_runtime_stats() or {}
+    nd = rt.get("navidrome") if isinstance(rt.get("navidrome"), dict) else {}
+    ng = rt.get("nginx") if isinstance(rt.get("nginx"), dict) else {}
+    sy = rt.get("system") if isinstance(rt.get("system"), dict) else {}
+
+    return {
+        "ok": True,
+        "collected_at": rt.get("collected_at") or "",
+        "top_pages": top_pages,
+        "recent_comments": recent_comments,
+        "music_detail": {
+            "users": nd.get("users") or [],
+            "recent_plays": nd.get("recent_plays") or [],
+            "top_tracks": nd.get("top_tracks") or [],
+            "nginx_music_7d": ng.get("music_series_7d") or [],
+            "nginx_music_4xx_7d": int(ng.get("music_4xx_7d", 0) or 0),
+            "nginx_music_5xx_7d": int(ng.get("music_5xx_7d", 0) or 0),
+        },
+        "system_detail": sy,
+    }
 
 
 def fetch_now_playing():
@@ -244,7 +529,7 @@ def fetch_now_playing():
     )
     url = f"{ND_URL}/rest/getNowPlaying.view?{params}"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "afterdusk-api/1.1"})
+        req = urllib.request.Request(url, headers={"User-Agent": "afterdusk-api/1.2"})
         with urllib.request.urlopen(req, timeout=3) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         sub_resp = payload.get("subsonic-response", {})
@@ -267,7 +552,6 @@ def fetch_now_playing():
         else:
             data = {"configured": True, "playing": False, "url": ND_PUBLIC_URL}
     except Exception as exc:
-        # Rate-limit error logs under lock and never log URLs/tokens/credentials
         should_log = False
         with _cache_lock:
             if now - _last_np_err_ts >= 60.0:
@@ -285,7 +569,6 @@ def fetch_now_playing():
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        # Keep journal logs concise for eMMC longevity
         return
 
     def send_json(self, code: int, obj, head_only: bool = False):
@@ -310,12 +593,51 @@ class Handler(BaseHTTPRequestHandler):
         )
         return raw.strip() or self.client_address[0]
 
+    def _extract_bearer(self) -> str:
+        auth = (self.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return ""
+
+    def _drain_small_body(self, max_bytes: int = 8192) -> None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return
+        if 0 < length <= max_bytes:
+            try:
+                self.rfile.read(length)
+            except Exception:
+                return
+
     def _handle_read(self, head_only: bool):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/health":
             return self.send_json(200, {"ok": True}, head_only=head_only)
         if parsed.path == "/api/now-playing":
             return self.send_json(200, fetch_now_playing(), head_only=head_only)
+        if parsed.path == "/api/stats":
+            return self.send_json(200, build_public_stats(time.time()), head_only=head_only)
+        if parsed.path == "/api/stats/detail":
+            if not ADMIN_TOKEN:
+                return self.send_json(
+                    503, {"ok": False, "error": "admin_not_configured"}, head_only=head_only
+                )
+            ip = self.client_ip()
+            now = time.time()
+            locked, wait = check_auth_lock(ip, now)
+            if locked:
+                return self.send_json(
+                    429, {"ok": False, "error": "auth_locked", "wait": wait}, head_only=head_only
+                )
+            provided = self._extract_bearer()
+            if not provided or not hmac.compare_digest(provided, ADMIN_TOKEN):
+                record_auth_fail(ip, now)
+                return self.send_json(
+                    401, {"ok": False, "error": "unauthorized"}, head_only=head_only
+                )
+            clear_auth_fail(ip)
+            return self.send_json(200, build_detail_stats(now), head_only=head_only)
         if parsed.path == "/api/comments":
             qs = urllib.parse.parse_qs(parsed.query)
             raw_page = (qs.get("page") or ["/"])[0]
@@ -356,14 +678,62 @@ class Handler(BaseHTTPRequestHandler):
             _log_err(f"HEAD error: {exc.__class__.__name__}")
             self.send_json(500, {"ok": False, "error": "internal_error"}, head_only=True)
 
+    def _handle_hit(self):
+        origin = self.headers.get("Origin", "")
+        if not is_origin_allowed(origin):
+            self._drain_small_body()
+            return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json(400, {"ok": False, "error": "invalid_length"})
+        if length <= 0 or length > 512:
+            self._drain_small_body()
+            return self.send_json(400, {"ok": False, "error": "invalid_body"})
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return self.send_json(400, {"ok": False, "error": "invalid_json"})
+        if not isinstance(data, dict) or not isinstance(data.get("page", "/"), str):
+            return self.send_json(400, {"ok": False, "error": "invalid_fields"})
+        page = normalize_page(data.get("page", "/"))
+        if not is_allowed_page(page):
+            return self.send_json(400, {"ok": False, "error": "invalid_page"})
+
+        ip = self.client_ip()
+        now = time.time()
+        if not check_and_record_hit(ip, now):
+            return self.send_json(429, {"ok": False, "error": "rate_limited"})
+
+        day = format_cst_day(now)
+        vhash = hash_daily_visitor(day, ip)
+        with contextlib.closing(open_db()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO page_daily (day, page, pv) VALUES (?, ?, 1)
+                ON CONFLICT(day, page) DO UPDATE SET pv = pv + 1
+                """,
+                (day, page),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO visitor_daily (day, ip_hash) VALUES (?, ?)",
+                (day, vhash),
+            )
+        with _cache_lock:
+            _stats_cache["data"] = None
+        return self.send_json(200, {"ok": True})
+
     def do_POST(self):
         try:
             parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/api/hit":
+                return self._handle_hit()
             if parsed.path != "/api/comments":
                 return self.send_json(404, {"ok": False, "error": "not_found"})
 
             origin = self.headers.get("Origin", "")
             if not is_origin_allowed(origin):
+                self._drain_small_body()
                 return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
 
             try:
@@ -371,6 +741,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self.send_json(400, {"ok": False, "error": "invalid_length"})
             if length <= 0 or length > 4096:
+                self._drain_small_body()
                 return self.send_json(400, {"ok": False, "error": "invalid_body"})
 
             try:
@@ -378,7 +749,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.send_json(400, {"ok": False, "error": "invalid_json"})
 
-            # Strict object/type checks (required for safe honeypot & page validation)
             if not isinstance(data, dict):
                 return self.send_json(400, {"ok": False, "error": "invalid_json"})
 
@@ -409,7 +779,6 @@ class Handler(BaseHTTPRequestHandler):
             ip = self.client_ip()
             now = time.time()
 
-            # Honeypot and blocked words both trigger per-IP cooldown
             if raw_honeypot.strip():
                 allowed, wait = check_and_record_rate(ip, now, count_global=False)
                 if not allowed:
@@ -442,6 +811,9 @@ class Handler(BaseHTTPRequestHandler):
                     (page, name, message, ts, label, ip_hash),
                 )
                 cid = cur.lastrowid
+
+            with _cache_lock:
+                _stats_cache["data"] = None
 
             return self.send_json(
                 201,
