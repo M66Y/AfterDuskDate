@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Periodic RK3566 stats collector (runs as root via twilight-stats.timer every 5 min).
-Reads Navidrome SQLite (strictly read-only), Nginx music_access.log (incremental byte offset),
-and Linux hardware telemetry, then atomically writes a sanitized JSON snapshot readable by
-the non-root `twilight` user at /var/lib/twilight/runtime_stats.json.
-Never reads or outputs passwords, tokens, or raw visitor IPs.
+Reads Navidrome SQLite (strictly read-only), Nginx music_access.log (incremental byte offset,
+supporting both `twilight_cf` with Cloudflare IP/Geo headers and legacy combined format),
+Linux hardware telemetry, backup snapshots, and enriches missing public IP geo into a bounded
+cache at /var/lib/twilight/geo_cache.json.
+Atomically writes sanitized JSON snapshots readable by the non-root `twilight` user.
+Never reads or outputs passwords or tokens.
 """
 import contextlib
 import datetime
+import ipaddress
 import json
 import os
 import pathlib
@@ -18,6 +21,9 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
+import urllib.parse
+import urllib.request
 
 try:
     from zoneinfo import ZoneInfo
@@ -27,15 +33,43 @@ except Exception:
     CST_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 ND_DB = os.environ.get("NAVIDROME_DB", "/var/lib/navidrome/navidrome.db")
+COMMENTS_DB = os.environ.get("TWILIGHT_DB", "/var/lib/twilight/comments.db")
 MUSIC_LOG = os.environ.get("MUSIC_ACCESS_LOG", "/var/log/nginx/music_access.log")
+BACKUP_ROOT = os.environ.get("TWILIGHT_BACKUP_DIR", "/var/backups/twilight")
 OUT_PATH = os.environ.get("TWILIGHT_RUNTIME_STATS", "/var/lib/twilight/runtime_stats.json")
 CURSOR_PATH = os.environ.get("TWILIGHT_STATS_CURSOR", "/var/lib/twilight/stats_cursor.json")
+GEO_CACHE_PATH = os.environ.get("TWILIGHT_GEO_CACHE", "/var/lib/twilight/geo_cache.json")
 TARGET_USER = os.environ.get("TWILIGHT_STATS_OWNER", "twilight")
+ENABLE_GEO_LOOKUP = os.environ.get("TWILIGHT_GEO_LOOKUP", "1") != "0"
+
+CF_LINE_RE = re.compile(
+    r'^(?P<cf_ip>[^|\s]*)\|(?P<remote>[^|\s]*)\|(?P<country>[^|]*)\|(?P<region>[^|]*)\|(?P<city>[^|\[]*)\s+'
+    r'\[(?P<dt>\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2}\s+[+-]\d{4})\]\s+'
+    r'"(?P<method>[A-Z]+)\s+(?P<uri>\S+)\s+HTTP/[0-9.]+"\s+(?P<status>\d{3})\s+\d+\s+"(?P<ua>[^"]*)"'
+)
 
 NGINX_LINE_RE = re.compile(
-    r'\[(?P<dt>\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2}\s+[+-]\d{4})\]\s+'
-    r'"(?P<method>[A-Z]+)\s+(?P<uri>\S+)\s+HTTP/[0-9.]+"\s+(?P<status>\d{3})'
+    r'^(?P<remote>\S+)\s+\S+\s+\S+\s+\[(?P<dt>\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2}\s+[+-]\d{4})\]\s+'
+    r'"(?P<method>[A-Z]+)\s+(?P<uri>\S+)\s+HTTP/[0-9.]+"\s+(?P<status>\d{3})\s+\d+\s+"[^"]*"\s+"(?P<ua>[^"]*)"'
 )
+
+COUNTRY_NAMES = {
+    "CN": "中国",
+    "HK": "中国香港",
+    "TW": "中国台湾",
+    "MO": "中国澳门",
+    "JP": "日本",
+    "KR": "韩国",
+    "SG": "新加坡",
+    "US": "美国",
+    "GB": "英国",
+    "DE": "德国",
+    "FR": "法国",
+    "CA": "加拿大",
+    "AU": "澳大利亚",
+    "NL": "荷兰",
+    "RU": "俄罗斯",
+}
 
 
 def fmt_ts(val) -> str:
@@ -58,6 +92,74 @@ def fmt_ts(val) -> str:
         return dt.astimezone(CST_TZ).strftime("%Y.%m.%d %H:%M")
     except Exception:
         return s[:16].replace("-", ".").replace("T", " ")
+
+
+def clean_val(val: str, max_len: int = 48) -> str:
+    s = (val or "").strip()
+    if s in ("", "-", "XX", "T1", "unknown", "Unknown"):
+        return ""
+    return s[:max_len]
+
+
+def summarize_ua(ua: str) -> str:
+    low = (ua or "").lower()
+    if not low:
+        return "未知设备"
+    if any(k in low for k in ("bot", "spider", "crawler", "curl/", "wget/", "python-urllib")):
+        return "爬虫 / 脚本"
+    os_name = "其他"
+    if "iphone" in low or "ipad" in low or "ios" in low:
+        os_name = "iOS"
+    elif "android" in low:
+        os_name = "Android"
+    elif "windows" in low:
+        os_name = "Windows"
+    elif "mac os x" in low or "macintosh" in low:
+        os_name = "macOS"
+    elif "linux" in low:
+        os_name = "Linux"
+
+    browser = "浏览器"
+    if "micromessenger" in low:
+        browser = "微信"
+    elif "edg/" in low or "edga/" in low or "edgios/" in low:
+        browser = "Edge"
+    elif "firefox/" in low:
+        browser = "Firefox"
+    elif "chrome/" in low or "crios/" in low:
+        browser = "Chrome"
+    elif "safari/" in low:
+        browser = "Safari"
+    return f"{os_name} · {browser}"
+
+
+def is_public_ip(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+        return not (
+            addr.is_private
+            or addr.is_loopback
+            or addr.is_reserved
+            or addr.is_multicast
+            or addr.is_link_local
+            or addr.is_unspecified
+        )
+    except ValueError:
+        return False
+
+
+def format_geo(country: str, region: str, city: str, cached=None):
+    c = cached if isinstance(cached, dict) else {}
+    code = (country or "").strip().upper()
+    c_zh = str(c.get("country") or "").strip() or COUNTRY_NAMES.get(code, code)
+    reg = clean_val(region) or str(c.get("region") or "").strip()
+    cty = clean_val(city) or str(c.get("city") or "").strip()
+    isp = str(c.get("isp") or "").strip()
+    parts = []
+    for p in (c_zh, reg, cty):
+        if p and p not in parts:
+            parts.append(p)
+    return (" · ".join(parts) if parts else "未知地区"), isp
 
 
 def collect_navidrome():
@@ -142,22 +244,25 @@ def collect_navidrome():
     }
 
 
-def _load_cursor():
+def _load_json(path: str, default):
     try:
-        with open(CURSOR_PATH, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        if isinstance(data, dict):
+        if isinstance(data, type(default)):
             return data
     except Exception:
         pass
-    return {"inode": 0, "offset": 0, "daily": {}}
+    return default
 
 
 def collect_music_nginx():
-    cursor = _load_cursor()
+    cursor = _load_json(CURSOR_PATH, {"inode": 0, "offset": 0, "daily": {}, "recent_visits": []})
     daily = cursor.get("daily")
     if not isinstance(daily, dict):
         daily = {}
+    recent_visits = cursor.get("recent_visits")
+    if not isinstance(recent_visits, list):
+        recent_visits = []
 
     if os.path.exists(MUSIC_LOG):
         st = os.stat(MUSIC_LOG)
@@ -169,35 +274,82 @@ def collect_music_nginx():
         with open(MUSIC_LOG, "r", encoding="utf-8", errors="ignore") as fh:
             fh.seek(offset)
             for line in fh:
-                m = NGINX_LINE_RE.search(line)
-                if not m:
-                    continue
+                cf_ip = ""
+                remote = ""
+                country = ""
+                region = ""
+                city = ""
+                ua = ""
+                m = CF_LINE_RE.match(line)
+                if m:
+                    cf_ip = clean_val(m.group("cf_ip"), 64)
+                    remote = clean_val(m.group("remote"), 64)
+                    country = clean_val(m.group("country"), 8).upper()
+                    region = clean_val(m.group("region"), 48)
+                    city = clean_val(m.group("city"), 48)
+                    dt_str = m.group("dt")
+                    uri = m.group("uri")
+                    status = int(m.group("status"))
+                    ua = m.group("ua")
+                else:
+                    m2 = NGINX_LINE_RE.match(line)
+                    if not m2:
+                        continue
+                    remote = clean_val(m2.group("remote"), 64)
+                    dt_str = m2.group("dt")
+                    uri = m2.group("uri")
+                    status = int(m2.group("status"))
+                    ua = m2.group("ua")
+
                 try:
-                    dt = datetime.datetime.strptime(m.group("dt"), "%d/%b/%Y:%H:%M:%S %z")
-                    day = dt.astimezone(CST_TZ).strftime("%Y-%m-%d")
+                    dt = datetime.datetime.strptime(dt_str, "%d/%b/%Y:%H:%M:%S %z").astimezone(CST_TZ)
+                    day = dt.strftime("%Y-%m-%d")
+                    label = dt.strftime("%Y.%m.%d %H:%M")
                 except Exception:
                     continue
-                uri = m.group("uri")
-                status = int(m.group("status"))
+
                 bucket = daily.setdefault(
                     day, {"page": 0, "login": 0, "stream": 0, "err4xx": 0, "err5xx": 0}
                 )
+                kind = ""
                 if uri == "/" or uri.startswith("/app/"):
                     bucket["page"] += 1
+                    kind = "页面访问"
                 elif uri.startswith("/auth/login"):
                     bucket["login"] += 1
+                    kind = "登录请求"
                 elif uri.startswith("/rest/stream"):
                     bucket["stream"] += 1
+                    kind = "音频播放"
+
                 if 400 <= status < 500:
                     bucket["err4xx"] += 1
                 elif status >= 500:
                     bucket["err5xx"] += 1
+
+                if kind:
+                    ip = cf_ip or remote
+                    recent_visits.insert(
+                        0,
+                        {
+                            "label": label,
+                            "ip": ip,
+                            "country": country,
+                            "region": region,
+                            "city": city,
+                            "kind": kind,
+                            "status": status,
+                            "device": summarize_ua(ua),
+                        },
+                    )
             new_offset = fh.tell()
 
         cursor["inode"] = inode
         cursor["offset"] = new_offset
 
-    # Keep only last 30 days in cursor
+    recent_visits = recent_visits[:60]
+    cursor["recent_visits"] = recent_visits
+
     today = datetime.datetime.now(tz=CST_TZ).date()
     keep_days = {
         (today - datetime.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(30)
@@ -241,7 +393,125 @@ def collect_music_nginx():
         "music_4xx_7d": err4_7d,
         "music_5xx_7d": err5_7d,
         "music_series_7d": series_7d,
+        "recent_visits": recent_visits[:50],
     }
+
+
+def _collect_main_visit_ips():
+    if not os.path.exists(COMMENTS_DB):
+        return []
+    uri = pathlib.Path(COMMENTS_DB).resolve().as_uri() + "?mode=ro"
+    ips = []
+    try:
+        with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=3.0)) as conn:
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "visit_logs" in tables:
+                rows = conn.execute(
+                    "SELECT DISTINCT ip FROM visit_logs ORDER BY id DESC LIMIT 100"
+                ).fetchall()
+                ips.extend(r[0] for r in rows if r[0])
+            cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(comments)").fetchall()
+            }
+            if "ip" in cols:
+                rows = conn.execute(
+                    "SELECT DISTINCT ip FROM comments WHERE ip IS NOT NULL ORDER BY id DESC LIMIT 50"
+                ).fetchall()
+                ips.extend(r[0] for r in rows if r[0])
+    except Exception:
+        pass
+    return ips
+
+
+def enrich_geo_cache(candidate_ips):
+    cache = _load_json(GEO_CACHE_PATH, {})
+    now_ts = int(time.time())
+    ttl = 30 * 86400
+
+    # Prune expired entries
+    cache = {
+        k: v
+        for k, v in cache.items()
+        if isinstance(v, dict) and (now_ts - int(v.get("ts", 0))) < ttl
+    }
+
+    if ENABLE_GEO_LOOKUP:
+        lookups = 0
+        seen = set()
+        for ip in candidate_ips:
+            if lookups >= 15:
+                break
+            if not ip or ip in seen or ip in cache or not is_public_ip(ip):
+                continue
+            seen.add(ip)
+            url = (
+                f"http://ip-api.com/json/{urllib.parse.quote(ip)}"
+                "?lang=zh-CN&fields=status,country,regionName,city,isp"
+            )
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "afterdusk-collector/1.0"})
+                with urllib.request.urlopen(req, timeout=2.0) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                if isinstance(payload, dict) and payload.get("status") == "success":
+                    cache[ip] = {
+                        "country": str(payload.get("country") or "").strip(),
+                        "region": str(payload.get("regionName") or "").strip(),
+                        "city": str(payload.get("city") or "").strip(),
+                        "isp": str(payload.get("isp") or "").strip(),
+                        "ts": now_ts,
+                    }
+                lookups += 1
+            except Exception:
+                # Stop early if network is unavailable so timer never stalls
+                break
+
+    # Keep bounded to 2000 newest entries
+    if len(cache) > 2000:
+        ordered = sorted(cache.items(), key=lambda kv: int(kv[1].get("ts", 0)), reverse=True)
+        cache = dict(ordered[:2000])
+
+    return cache
+
+
+def collect_backups():
+    items = []
+    if not os.path.isdir(BACKUP_ROOT):
+        return items
+    try:
+        names = sorted(
+            [
+                d
+                for d in os.listdir(BACKUP_ROOT)
+                if os.path.isdir(os.path.join(BACKUP_ROOT, d))
+            ],
+            reverse=True,
+        )
+        for name in names[:6]:
+            full = os.path.join(BACKUP_ROOT, name)
+            total_bytes = 0
+            file_count = 0
+            for root, _, files in os.walk(full):
+                for fn in files:
+                    file_count += 1
+                    try:
+                        total_bytes += os.path.getsize(os.path.join(root, fn))
+                    except OSError:
+                        pass
+            items.append(
+                {
+                    "name": name,
+                    "files": file_count,
+                    "size_mb": round(total_bytes / (1024 * 1024), 2),
+                }
+            )
+    except Exception:
+        pass
+    return items
 
 
 def collect_system():
@@ -328,6 +598,7 @@ def collect_system():
         "disk_pct": disk_pct,
         "cpu_temp_c": cpu_temp_c,
         "services": services,
+        "backups": collect_backups(),
     }
 
 
@@ -356,6 +627,21 @@ def atomic_write_json(path: str, payload: dict, mode: int, owner: str) -> None:
 def main() -> None:
     now = datetime.datetime.now(tz=CST_TZ)
     cursor, nginx_data = collect_music_nginx()
+    music_ips = [v.get("ip") for v in nginx_data.get("recent_visits", []) if v.get("ip")]
+    main_ips = _collect_main_visit_ips()
+    geo_cache = enrich_geo_cache(main_ips + music_ips)
+
+    # Enrich music recent_visits with geo_cache labels for instant display
+    for item in nginx_data.get("recent_visits", []):
+        geo_label, isp = format_geo(
+            item.get("country", ""),
+            item.get("region", ""),
+            item.get("city", ""),
+            geo_cache.get(item.get("ip", "")),
+        )
+        item["geo"] = geo_label
+        item["isp"] = isp
+
     payload = {
         "collected_at": now.strftime("%Y.%m.%d %H:%M"),
         "navidrome": collect_navidrome(),
@@ -363,6 +649,7 @@ def main() -> None:
         "system": collect_system(),
     }
     atomic_write_json(CURSOR_PATH, cursor, 0o600, "root")
+    atomic_write_json(GEO_CACHE_PATH, geo_cache, 0o640, TARGET_USER)
     atomic_write_json(OUT_PATH, payload, 0o640, TARGET_USER)
 
 

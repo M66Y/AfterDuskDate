@@ -38,7 +38,11 @@ DB_PATH = os.environ.get("TWILIGHT_DB", "/var/lib/twilight/comments.db")
 RUNTIME_STATS_PATH = os.environ.get(
     "TWILIGHT_RUNTIME_STATS", "/var/lib/twilight/runtime_stats.json"
 )
+GEO_CACHE_PATH = os.environ.get(
+    "TWILIGHT_GEO_CACHE", "/var/lib/twilight/geo_cache.json"
+)
 ADMIN_TOKEN = os.environ.get("TWILIGHT_ADMIN_TOKEN", "").strip()
+MAX_VISIT_LOGS = max(100, int(os.environ.get("TWILIGHT_MAX_VISIT_LOGS", "2000")))
 COOLDOWN_SEC = max(0, int(os.environ.get("TWILIGHT_COOLDOWN", "5")))
 GLOBAL_LIMIT = max(1, int(os.environ.get("TWILIGHT_GLOBAL_LIMIT", "20")))
 GLOBAL_WINDOW_SEC = max(1, int(os.environ.get("TWILIGHT_GLOBAL_WINDOW", "60")))
@@ -100,6 +104,38 @@ _cache_lock = threading.Lock()
 _now_cache = {"ts": 0.0, "data": None}
 _stats_cache = {"ts": 0.0, "data": None}
 _last_np_err_ts = 0.0
+_visit_insert_count = 0
+
+COUNTRY_NAMES = {
+    "CN": "中国",
+    "HK": "中国香港",
+    "TW": "中国台湾",
+    "MO": "中国澳门",
+    "JP": "日本",
+    "KR": "韩国",
+    "SG": "新加坡",
+    "US": "美国",
+    "GB": "英国",
+    "DE": "德国",
+    "FR": "法国",
+    "CA": "加拿大",
+    "AU": "澳大利亚",
+    "NL": "荷兰",
+    "RU": "俄罗斯",
+    "IN": "印度",
+    "MY": "马来西亚",
+    "TH": "泰国",
+    "VN": "越南",
+    "ID": "印度尼西亚",
+    "PH": "菲律宾",
+    "BR": "巴西",
+    "SE": "瑞典",
+    "CH": "瑞士",
+    "IT": "意大利",
+    "ES": "西班牙",
+}
+
+OWNER_COMMENT_ID_RE = re.compile(r"^/api/owner/comments/(\d+)$")
 
 
 def _log_err(msg: str) -> None:
@@ -155,6 +191,29 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS visit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at INTEGER NOT NULL,
+                label TEXT NOT NULL,
+                page TEXT NOT NULL,
+                ip TEXT NOT NULL,
+                country TEXT,
+                region TEXT,
+                city TEXT,
+                ua TEXT
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_visit_logs_ts ON visit_logs(created_at DESC)"
+        )
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(comments)").fetchall()}
+        if "ip" not in cols:
+            conn.execute("ALTER TABLE comments ADD COLUMN ip TEXT")
+        if "geo" not in cols:
+            conn.execute("ALTER TABLE comments ADD COLUMN geo TEXT")
 
 
 def has_blocked(text: str) -> bool:
@@ -330,6 +389,76 @@ def load_runtime_stats():
         return None
 
 
+def load_geo_cache():
+    try:
+        with open(GEO_CACHE_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def clean_header_val(val: str, max_len: int = 64) -> str:
+    if not isinstance(val, str):
+        return ""
+    cleaned = "".join(ch for ch in val.strip() if 32 <= ord(ch) != 127)
+    if cleaned in ("-", "XX", "T1", "unknown", "Unknown"):
+        return ""
+    return cleaned[:max_len]
+
+
+def format_geo(country: str = "", region: str = "", city: str = "", cached=None):
+    c_geo = cached if isinstance(cached, dict) else {}
+    c_country = str(c_geo.get("country") or "").strip()
+    c_region = str(c_geo.get("region") or "").strip()
+    c_city = str(c_geo.get("city") or "").strip()
+    isp = str(c_geo.get("isp") or "").strip()
+
+    code = (country or "").strip().upper()
+    country_zh = c_country or COUNTRY_NAMES.get(code, code)
+    reg = (region or "").strip() or c_region
+    cty = (city or "").strip() or c_city
+
+    parts = []
+    for p in (country_zh, reg, cty):
+        if p and p not in parts:
+            parts.append(p)
+    label = " · ".join(parts) if parts else "未知地区"
+    return label, isp
+
+
+def summarize_ua(ua: str) -> str:
+    low = (ua or "").lower()
+    if not low:
+        return "未知设备"
+    if any(k in low for k in ("bot", "spider", "crawler", "curl/", "wget/", "python-urllib")):
+        return "爬虫 / 脚本"
+    os_name = "其他"
+    if "iphone" in low or "ipad" in low or "ios" in low:
+        os_name = "iOS"
+    elif "android" in low:
+        os_name = "Android"
+    elif "windows" in low:
+        os_name = "Windows"
+    elif "mac os x" in low or "macintosh" in low:
+        os_name = "macOS"
+    elif "linux" in low:
+        os_name = "Linux"
+
+    browser = "浏览器"
+    if "micromessenger" in low:
+        browser = "微信"
+    elif "edg/" in low or "edga/" in low or "edgios/" in low:
+        browser = "Edge"
+    elif "firefox/" in low:
+        browser = "Firefox"
+    elif "chrome/" in low or "crios/" in low:
+        browser = "Chrome"
+    elif "safari/" in low:
+        browser = "Safari"
+    return f"{os_name} · {browser}"
+
+
 def _last_n_days(n: int, now: float):
     today = datetime.datetime.fromtimestamp(now, tz=CST_TZ).date()
     return [
@@ -497,6 +626,215 @@ def build_detail_stats(now: float):
     }
 
 
+def build_owner_overview(now: float):
+    days_30 = _last_n_days(30, now)
+    start_30 = days_30[0]
+    days_7 = days_30[-7:]
+    start_7 = days_7[0]
+    today = days_30[-1]
+    cutoff_7d_ts = int(now - 7 * 86400)
+
+    with contextlib.closing(open_db()) as conn:
+        total_pv = int(conn.execute("SELECT COALESCE(SUM(pv), 0) FROM page_daily").fetchone()[0])
+        total_uv = int(conn.execute("SELECT COUNT(*) FROM visitor_daily").fetchone()[0])
+        today_pv = int(
+            conn.execute(
+                "SELECT COALESCE(SUM(pv), 0) FROM page_daily WHERE day = ?", (today,)
+            ).fetchone()[0]
+        )
+        today_uv = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM visitor_daily WHERE day = ?", (today,)
+            ).fetchone()[0]
+        )
+        total_comments = int(conn.execute("SELECT COUNT(*) FROM comments").fetchone()[0])
+        pv_rows = dict(
+            conn.execute(
+                "SELECT day, SUM(pv) FROM page_daily WHERE day >= ? GROUP BY day",
+                (start_30,),
+            ).fetchall()
+        )
+        uv_rows = dict(
+            conn.execute(
+                "SELECT day, COUNT(*) FROM visitor_daily WHERE day >= ? GROUP BY day",
+                (start_30,),
+            ).fetchall()
+        )
+        top_pages_rows = conn.execute(
+            """
+            SELECT page,
+                   SUM(pv) AS total_pv,
+                   SUM(CASE WHEN day >= ? THEN pv ELSE 0 END) AS pv_7d
+            FROM page_daily
+            GROUP BY page
+            ORDER BY total_pv DESC
+            LIMIT 15
+            """,
+            (start_7,),
+        ).fetchall()
+        visit_rows = conn.execute(
+            """
+            SELECT id, created_at, label, page, ip, country, region, city, ua
+            FROM visit_logs
+            ORDER BY id DESC
+            LIMIT 80
+            """
+        ).fetchall()
+        unique_ips_main_7d = {
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT ip FROM visit_logs WHERE created_at >= ?",
+                (cutoff_7d_ts,),
+            ).fetchall()
+            if r[0]
+        }
+        comment_rows = conn.execute(
+            """
+            SELECT id, page, name, label, message, ip, geo
+            FROM comments
+            ORDER BY id DESC
+            LIMIT 50
+            """
+        ).fetchall()
+
+    series_30d = [
+        {
+            "day": d,
+            "label": d[5:].replace("-", "."),
+            "pv": int(pv_rows.get(d, 0) or 0),
+            "uv": int(uv_rows.get(d, 0) or 0),
+        }
+        for d in days_30
+    ]
+
+    geo_cache = load_geo_cache()
+    recent_visits = []
+    geo_agg = {}
+
+    def _add_geo_agg(geo_label: str, ip_val: str):
+        b = geo_agg.setdefault(geo_label, {"hits": 0, "ips": set()})
+        b["hits"] += 1
+        if ip_val:
+            b["ips"].add(ip_val)
+
+    for r in visit_rows:
+        ip_val = r[4] or ""
+        geo_label, isp = format_geo(r[5] or "", r[6] or "", r[7] or "", geo_cache.get(ip_val))
+        recent_visits.append(
+            {
+                "id": r[0],
+                "label": r[2],
+                "page": r[3],
+                "ip": ip_val,
+                "geo": geo_label,
+                "isp": isp,
+                "device": summarize_ua(r[8] or ""),
+            }
+        )
+        _add_geo_agg(geo_label, ip_val)
+
+    rt = load_runtime_stats() or {}
+    nd = rt.get("navidrome") if isinstance(rt.get("navidrome"), dict) else {}
+    ng = rt.get("nginx") if isinstance(rt.get("nginx"), dict) else {}
+    sy = rt.get("system") if isinstance(rt.get("system"), dict) else {}
+
+    music_visits = []
+    music_ips_recent = set()
+    for mv in (ng.get("recent_visits") or [])[:50]:
+        if not isinstance(mv, dict):
+            continue
+        ip_val = str(mv.get("ip") or "")
+        geo_label, isp = format_geo(
+            str(mv.get("country") or ""),
+            str(mv.get("region") or ""),
+            str(mv.get("city") or ""),
+            geo_cache.get(ip_val),
+        )
+        if mv.get("geo") and geo_label == "未知地区":
+            geo_label = str(mv.get("geo"))
+        if mv.get("isp") and not isp:
+            isp = str(mv.get("isp"))
+        music_visits.append(
+            {
+                "label": str(mv.get("label") or ""),
+                "ip": ip_val,
+                "geo": geo_label,
+                "isp": isp,
+                "kind": str(mv.get("kind") or "访问"),
+                "status": int(mv.get("status") or 0),
+                "device": str(mv.get("device") or "未知设备"),
+            }
+        )
+        if ip_val:
+            music_ips_recent.add(ip_val)
+        _add_geo_agg(geo_label, ip_val)
+
+    geo_summary = sorted(
+        [
+            {"geo": k, "hits": v["hits"], "unique_ips": len(v["ips"])}
+            for k, v in geo_agg.items()
+        ],
+        key=lambda x: (-x["hits"], -x["unique_ips"], x["geo"]),
+    )[:10]
+
+    comments_list = []
+    for r in comment_rows:
+        ip_val = r[5] or ""
+        geo_val = r[6] or ""
+        if ip_val and (not geo_val or geo_val == "未知地区"):
+            geo_val, _ = format_geo("", "", "", geo_cache.get(ip_val))
+        comments_list.append(
+            {
+                "id": r[0],
+                "page": r[1],
+                "name": r[2],
+                "label": r[3],
+                "message": r[4],
+                "ip": ip_val,
+                "geo": geo_val,
+            }
+        )
+
+    return {
+        "ok": True,
+        "updated_at": format_cst_label(int(now)),
+        "collected_at": rt.get("collected_at") or "",
+        "main": {
+            "total_pv": total_pv,
+            "total_uv": total_uv,
+            "today_pv": today_pv,
+            "today_uv": today_uv,
+            "total_comments": total_comments,
+            "unique_ips_7d": len(unique_ips_main_7d | music_ips_recent),
+            "series_30d": series_30d,
+        },
+        "top_pages": [
+            {"page": r[0], "total_pv": int(r[1]), "pv_7d": int(r[2])}
+            for r in top_pages_rows
+        ],
+        "recent_visits": recent_visits,
+        "music_visits": music_visits,
+        "geo_summary": geo_summary,
+        "comments": comments_list,
+        "music_detail": {
+            "available": bool(nd),
+            "songs": int(nd.get("songs", 0) or 0),
+            "albums": int(nd.get("albums", 0) or 0),
+            "artists": int(nd.get("artists", 0) or 0),
+            "total_plays": int(nd.get("total_plays", 0) or 0),
+            "music_hits_7d": int(ng.get("music_hits_7d", 0) or 0),
+            "stream_hits_7d": int(ng.get("stream_hits_7d", 0) or 0),
+            "users": nd.get("users") or [],
+            "recent_plays": nd.get("recent_plays") or [],
+            "top_tracks": nd.get("top_tracks") or [],
+            "nginx_music_7d": ng.get("music_series_7d") or [],
+            "nginx_music_4xx_7d": int(ng.get("music_4xx_7d", 0) or 0),
+            "nginx_music_5xx_7d": int(ng.get("music_5xx_7d", 0) or 0),
+        },
+        "system_detail": sy,
+    }
+
+
 def fetch_now_playing():
     global _last_np_err_ts
     now = time.time()
@@ -610,6 +948,30 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return
 
+    def _require_owner(self, head_only: bool = False):
+        if not ADMIN_TOKEN:
+            self.send_json(
+                503, {"ok": False, "error": "admin_not_configured"}, head_only=head_only
+            )
+            return False
+        ip = self.client_ip()
+        now = time.time()
+        locked, wait = check_auth_lock(ip, now)
+        if locked:
+            self.send_json(
+                429, {"ok": False, "error": "auth_locked", "wait": wait}, head_only=head_only
+            )
+            return False
+        provided = self._extract_bearer()
+        if not provided or not hmac.compare_digest(provided, ADMIN_TOKEN):
+            record_auth_fail(ip, now)
+            self.send_json(
+                401, {"ok": False, "error": "unauthorized"}, head_only=head_only
+            )
+            return False
+        clear_auth_fail(ip)
+        return True
+
     def _handle_read(self, head_only: bool):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/health":
@@ -619,25 +981,13 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/stats":
             return self.send_json(200, build_public_stats(time.time()), head_only=head_only)
         if parsed.path == "/api/stats/detail":
-            if not ADMIN_TOKEN:
-                return self.send_json(
-                    503, {"ok": False, "error": "admin_not_configured"}, head_only=head_only
-                )
-            ip = self.client_ip()
-            now = time.time()
-            locked, wait = check_auth_lock(ip, now)
-            if locked:
-                return self.send_json(
-                    429, {"ok": False, "error": "auth_locked", "wait": wait}, head_only=head_only
-                )
-            provided = self._extract_bearer()
-            if not provided or not hmac.compare_digest(provided, ADMIN_TOKEN):
-                record_auth_fail(ip, now)
-                return self.send_json(
-                    401, {"ok": False, "error": "unauthorized"}, head_only=head_only
-                )
-            clear_auth_fail(ip)
-            return self.send_json(200, build_detail_stats(now), head_only=head_only)
+            if not self._require_owner(head_only=head_only):
+                return
+            return self.send_json(200, build_detail_stats(time.time()), head_only=head_only)
+        if parsed.path == "/api/owner/overview":
+            if not self._require_owner(head_only=head_only):
+                return
+            return self.send_json(200, build_owner_overview(time.time()), head_only=head_only)
         if parsed.path == "/api/comments":
             qs = urllib.parse.parse_qs(parsed.query)
             raw_page = (qs.get("page") or ["/"])[0]
@@ -707,6 +1057,14 @@ class Handler(BaseHTTPRequestHandler):
 
         day = format_cst_day(now)
         vhash = hash_daily_visitor(day, ip)
+        ts = int(now)
+        label = format_cst_label(ts)
+        country = clean_header_val(self.headers.get("CF-IPCountry", ""), 8).upper()
+        region = clean_header_val(self.headers.get("CF-Region", ""), 48)
+        city = clean_header_val(self.headers.get("CF-IPCity", ""), 48)
+        ua = clean_header_val(self.headers.get("User-Agent", ""), 160)
+
+        global _visit_insert_count
         with contextlib.closing(open_db()) as conn, conn:
             conn.execute(
                 """
@@ -719,9 +1077,49 @@ class Handler(BaseHTTPRequestHandler):
                 "INSERT OR IGNORE INTO visitor_daily (day, ip_hash) VALUES (?, ?)",
                 (day, vhash),
             )
+            conn.execute(
+                """
+                INSERT INTO visit_logs (created_at, label, page, ip, country, region, city, ua)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ts, label, page, ip, country, region, city, ua),
+            )
+            _visit_insert_count += 1
+            if _visit_insert_count % 50 == 0:
+                conn.execute(
+                    """
+                    DELETE FROM visit_logs
+                    WHERE id NOT IN (SELECT id FROM visit_logs ORDER BY id DESC LIMIT ?)
+                    """,
+                    (MAX_VISIT_LOGS,),
+                )
         with _cache_lock:
             _stats_cache["data"] = None
         return self.send_json(200, {"ok": True})
+
+    def do_DELETE(self):
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            m = OWNER_COMMENT_ID_RE.fullmatch(parsed.path)
+            if not m:
+                return self.send_json(404, {"ok": False, "error": "not_found"})
+            origin = self.headers.get("Origin", "")
+            if not is_origin_allowed(origin):
+                return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
+            if not self._require_owner(head_only=False):
+                return
+            cid = int(m.group(1))
+            with contextlib.closing(open_db()) as conn, conn:
+                cur = conn.execute("DELETE FROM comments WHERE id = ?", (cid,))
+                deleted = cur.rowcount
+            if deleted <= 0:
+                return self.send_json(404, {"ok": False, "error": "comment_not_found"})
+            with _cache_lock:
+                _stats_cache["data"] = None
+            return self.send_json(200, {"ok": True, "deleted_id": cid})
+        except Exception as exc:
+            _log_err(f"DELETE error: {exc.__class__.__name__}")
+            self.send_json(500, {"ok": False, "error": "internal_error"})
 
     def do_POST(self):
         try:
@@ -804,11 +1202,15 @@ class Handler(BaseHTTPRequestHandler):
             ts = int(now)
             label = format_cst_label(ts)
             ip_hash = hash_ip(ip)
+            c_country = clean_header_val(self.headers.get("CF-IPCountry", ""), 8).upper()
+            c_region = clean_header_val(self.headers.get("CF-Region", ""), 48)
+            c_city = clean_header_val(self.headers.get("CF-IPCity", ""), 48)
+            c_geo, _ = format_geo(c_country, c_region, c_city, load_geo_cache().get(ip))
 
             with contextlib.closing(open_db()) as conn, conn:
                 cur = conn.execute(
-                    "INSERT INTO comments (page, name, message, created_at, label, ip_hash) VALUES (?, ?, ?, ?, ?, ?)",
-                    (page, name, message, ts, label, ip_hash),
+                    "INSERT INTO comments (page, name, message, created_at, label, ip_hash, ip, geo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (page, name, message, ts, label, ip_hash, ip, c_geo),
                 )
                 cid = cur.lastrowid
 

@@ -1,0 +1,312 @@
+---
+import Layout from '../layouts/Layout.astro';
+import InnerNav from '../components/InnerNav.astro';
+---
+<Layout
+  title="站长私有后台"
+  description="黄昏之时站长私有看板与管理台"
+  noindex={true}
+>
+  <InnerNav />
+  <main class="inner stats-page owner-page home-like-main" id="main-content" tabindex="-1">
+    <div id="owner-root" class="stats-wrap">
+      <header class="inner-head stats-hero-head">
+        <span class="kicker">PRIVATE CONSOLE · OWNER ONLY</span>
+        <h1>站长 <em>私有看板</em></h1>
+        <p>仅站主可访问：查看主站与音乐站真实访客 IP 与地区分布、管理留言板，以及监测 RK3566 硬件与自动备份。</p>
+      </header>
+
+      <!-- Private Login Gate: zero stats rendered before valid Bearer auth -->
+      <section class="stats-card owner-gate" id="owner-gate" aria-label="站长身份验证">
+        <span class="stats-kicker">AUTHENTICATION REQUIRED</span>
+        <h2>输入站长口令进入私有看板</h2>
+        <p class="owner-gate-desc">
+          所有私有数据均由后端强鉴权保护（未授权请求一律返回 <code>401</code>，单 IP 连续输错 5 次自动锁定 5 分钟）。
+          口令仅保留在当前浏览器标签页 <code>sessionStorage</code>，关闭标签页自动清除。
+        </p>
+        <form class="stats-auth-form" id="owner-login-form" autocomplete="off">
+          <label class="sr-only" for="owner-token-input">站长口令</label>
+          <input
+            id="owner-token-input"
+            type="password"
+            placeholder="输入 TWILIGHT_ADMIN_TOKEN"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <button type="submit" class="stats-btn-primary" id="owner-login-btn">验证并进入</button>
+        </form>
+        <p class="stats-auth-status" id="owner-auth-status" role="status"></p>
+      </section>
+
+      <!-- Authenticated Private Console -->
+      <div id="owner-app" class="stats-detail-panel" hidden>
+        <div class="owner-topbar">
+          <div class="owner-topbar-meta">
+            <span class="stats-meta-pill" id="owner-updated">已解锁 · --</span>
+            <span class="stats-meta-pill" id="owner-collected">采集快照：--</span>
+          </div>
+          <div class="owner-topbar-actions">
+            <button type="button" class="stats-refresh-btn" id="owner-refresh">刷新数据</button>
+            <button type="button" class="stats-btn-ghost owner-lock-pill" id="owner-lock-btn">锁定退出</button>
+          </div>
+        </div>
+
+        <section class="stats-kpi-grid" aria-label="私有核心指标">
+          <article class="stats-card stats-kpi">
+            <small>主站总览（PV / UV）</small>
+            <strong class="stats-kpi-num" id="o-kpi-pv">--</strong>
+            <p class="stats-kpi-sub" id="o-kpi-pv-sub">今日 -- PV · -- UV（累计 -- UV）</p>
+          </article>
+          <article class="stats-card stats-kpi">
+            <small>近 7 天独立访客 IP</small>
+            <strong class="stats-kpi-num" id="o-kpi-ips">--</strong>
+            <p class="stats-kpi-sub">合并统计主站与音乐站近期独立 IP</p>
+          </article>
+          <article class="stats-card stats-kpi">
+            <small>音乐站 7 天活跃</small>
+            <strong class="stats-kpi-num" id="o-kpi-music">--</strong>
+            <p class="stats-kpi-sub" id="o-kpi-music-sub">曲目 -- · 累计播放 --</p>
+          </article>
+          <article class="stats-card stats-kpi">
+            <small>RK3566 运行态</small>
+            <strong class="stats-kpi-num stats-kpi-num-sm" id="o-kpi-uptime">--</strong>
+            <p class="stats-kpi-sub" id="o-kpi-hw-sub">温度 -- · 内存 -- · 磁盘 --</p>
+          </article>
+        </section>
+
+        <!-- 30-day trend + Geo distribution -->
+        <section class="stats-public-grid" aria-label="30 天趋势与地区分布">
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">MAIN SITE · 30 DAYS TREND</span>
+                <h2>主站近 30 天访问趋势</h2>
+              </div>
+              <div class="stats-legend" aria-hidden="true">
+                <span><i class="dot-pv"></i>PV 浏览量</span>
+                <span><i class="dot-uv"></i>UV 独立访客</span>
+              </div>
+            </div>
+            <div class="stats-chart-box" id="owner-chart-30d" role="img" aria-label="主站近 30 天 PV 与 UV 趋势图"></div>
+          </article>
+
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">GEOIP · TOP 10 REGIONS</span>
+                <h2>访客地区分布</h2>
+              </div>
+              <span class="stats-sub-badge">主站 + 音乐站</span>
+            </div>
+            <ul class="owner-geo-list" id="owner-geo-list">
+              <li class="stats-empty">暂无地区分布数据</li>
+            </ul>
+          </article>
+        </section>
+
+        <!-- Visitor IP & Geo Logs -->
+        <section class="stats-card stats-panel" aria-label="访客 IP 与地区实时明细">
+          <div class="stats-panel-head owner-visit-head">
+            <div>
+              <span class="stats-kicker">VISITOR IP &amp; REGION LOGS</span>
+              <h2>访客 IP 与地区明细</h2>
+            </div>
+            <div class="owner-visit-controls">
+              <div class="owner-tabs" role="tablist" aria-label="切换站点访客日志">
+                <button type="button" role="tab" class="owner-tab is-active" data-visit-tab="main" aria-selected="true">
+                  主站访客 <small id="tab-count-main">0</small>
+                </button>
+                <button type="button" role="tab" class="owner-tab" data-visit-tab="music" aria-selected="false">
+                  音乐站访客 <small id="tab-count-music">0</small>
+                </button>
+              </div>
+              <input
+                type="search"
+                id="owner-visit-filter"
+                class="owner-search-input"
+                placeholder="筛选 IP、地区、页面或设备……"
+                aria-label="筛选访客日志"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <div id="owner-visits-main-wrap" class="stats-table-wrap owner-scroll-table">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>访客 IP</th>
+                  <th>地区 / 运营商</th>
+                  <th>访问页面</th>
+                  <th>设备 / 浏览器</th>
+                </tr>
+              </thead>
+              <tbody id="owner-visits-main">
+                <tr><td colspan="5" class="stats-empty">暂无主站访客记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div id="owner-visits-music-wrap" class="stats-table-wrap owner-scroll-table" hidden>
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>访客 IP</th>
+                  <th>地区 / 运营商</th>
+                  <th>行为</th>
+                  <th class="num">状态码</th>
+                  <th>设备 / 浏览器</th>
+                </tr>
+              </thead>
+              <tbody id="owner-visits-music">
+                <tr><td colspan="6" class="stats-empty">暂无音乐站访客记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Comment Management + Top Pages -->
+        <section class="stats-detail-grid" aria-label="留言管理与热门页面">
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">GUESTBOOK MODERATION</span>
+                <h2>留言管理（支持一键删除）</h2>
+              </div>
+              <span class="stats-sub-badge" id="owner-comments-count">0 条</span>
+            </div>
+            <p class="stats-auth-status owner-action-msg" id="owner-comment-msg" role="status"></p>
+            <ul class="stats-comment-list owner-scroll-list" id="owner-comments-list">
+              <li class="stats-empty">暂无留言</li>
+            </ul>
+          </article>
+
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">MAIN SITE · TOP 15 PAGES</span>
+                <h2>热门页面排行</h2>
+              </div>
+            </div>
+            <div class="stats-table-wrap">
+              <table class="stats-table">
+                <thead>
+                  <tr><th>页面路径</th><th class="num">累计 PV</th><th class="num">近 7 天</th></tr>
+                </thead>
+                <tbody id="owner-top-pages">
+                  <tr><td colspan="3" class="stats-empty">暂无页面访问数据</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- Navidrome Accounts & Recent Plays -->
+        <section class="stats-detail-grid" aria-label="音乐站账号与最近播放">
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">NAVIDROME · ACCOUNTS</span>
+                <h2>音乐站账号活跃度</h2>
+              </div>
+            </div>
+            <div class="stats-table-wrap">
+              <table class="stats-table">
+                <thead>
+                  <tr><th>账号</th><th>角色</th><th>最近登录</th><th>最近活跃</th></tr>
+                </thead>
+                <tbody id="owner-music-users">
+                  <tr><td colspan="4" class="stats-empty">暂无账号记录</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">NAVIDROME · RECENT PLAYS</span>
+                <h2>最近 10 次播放</h2>
+              </div>
+            </div>
+            <ol class="stats-recent-list" id="owner-recent-plays">
+              <li class="stats-empty">暂无播放记录</li>
+            </ol>
+          </article>
+        </section>
+
+        <!-- Music Nginx 7d & Full Top 10 -->
+        <section class="stats-detail-grid" aria-label="音乐站流量与完整热播榜">
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">NGINX · MUSIC ACCESS 7D</span>
+                <h2>音乐站近 7 天访问日志汇总</h2>
+              </div>
+              <span class="stats-sub-badge" id="owner-music-errors">4xx: 0 · 5xx: 0</span>
+            </div>
+            <div class="stats-table-wrap">
+              <table class="stats-table">
+                <thead>
+                  <tr><th>日期</th><th class="num">页面访问</th><th class="num">登录请求</th><th class="num">音频播放流</th></tr>
+                </thead>
+                <tbody id="owner-music-nginx">
+                  <tr><td colspan="4" class="stats-empty">暂无日志汇总</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="stats-card stats-panel">
+            <div class="stats-panel-head">
+              <div>
+                <span class="stats-kicker">NAVIDROME · TOP 10</span>
+                <h2>曲库完整热播 Top 10</h2>
+              </div>
+            </div>
+            <ol class="stats-track-list" id="owner-top-tracks">
+              <li class="stats-empty">暂无播放统计</li>
+            </ol>
+          </article>
+        </section>
+
+        <!-- RK3566 Hardware, Services & Backup Snapshots -->
+        <section class="stats-card stats-panel" aria-label="RK3566 硬件、服务与备份">
+          <div class="stats-panel-head">
+            <div>
+              <span class="stats-kicker">RK3566 HARDWARE · SYSTEMD · BACKUPS</span>
+              <h2>开发板硬件、服务与自动备份状态</h2>
+            </div>
+          </div>
+          <div class="stats-hw-grid">
+            <div class="stats-hw-item">
+              <div class="stats-hw-row"><span>CPU 温度</span><strong id="o-hw-temp">--</strong></div>
+              <div class="stats-bar"><i id="o-hw-temp-bar"></i></div>
+              <small id="o-hw-load">平均负载 --</small>
+            </div>
+            <div class="stats-hw-item">
+              <div class="stats-hw-row"><span>内存使用</span><strong id="o-hw-mem">--</strong></div>
+              <div class="stats-bar"><i id="o-hw-mem-bar"></i></div>
+              <small id="o-hw-mem-sub">-- / -- MB</small>
+            </div>
+            <div class="stats-hw-item">
+              <div class="stats-hw-row"><span>根分区磁盘</span><strong id="o-hw-disk">--</strong></div>
+              <div class="stats-bar"><i id="o-hw-disk-bar"></i></div>
+              <small id="o-hw-disk-sub">-- / -- GB</small>
+            </div>
+          </div>
+          <div class="stats-service-badges" id="owner-services"></div>
+          <div class="owner-backups-wrap">
+            <span class="stats-kicker">WEEKLY SNAPSHOTS (/var/backups/twilight)</span>
+            <ul class="owner-backup-list" id="owner-backups">
+              <li class="stats-empty">暂无备份快照记录</li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</Layout>

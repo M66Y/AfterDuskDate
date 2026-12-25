@@ -8,9 +8,9 @@
 
 | 路径 | 对应 RK3566 路径 | 说明 |
 | :--- | :--- | :--- |
-| `api/twilight_api.py` | `/opt/twilight/twilight_api.py` | 加固版零依赖后端 API：留言（WAL、线程锁、白名单、蜜罐、Origin、全局限流、盐化 `ip_hash`）、听歌代理，以及观测台 `/api/hit`、`/api/stats`、`/api/stats/detail`（Bearer 口令 + 5 次失败锁 5 分钟） |
-| `api/test_twilight_api.py` | 本地测试 | API 与采集脚本单元/HTTP 集成测试（19 项用例，`python -m unittest`） |
-| `scripts/collect-stats.py` | `/opt/twilight/collect-stats.py` | 每 5 分钟由 root 定时器运行：只读采集 `navidrome.db`、增量解析 `music_access.log` 与 RK3566 硬件状态，原子写入 `0640 twilight:twilight` 的 `/var/lib/twilight/runtime_stats.json` |
+| `api/twilight_api.py` | `/opt/twilight/twilight_api.py` | 加固版零依赖后端 API：留言、听歌代理、公开观测台 `/api/hit` & `/api/stats`，以及站长私有后台 `/api/owner/overview`（访客 IP/地区/30 天趋势/备份状态）与 `DELETE /api/owner/comments/<id>` |
+| `api/test_twilight_api.py` | 本地测试 | API 与采集脚本单元/HTTP 集成测试（20 项用例，`python -m unittest`） |
+| `scripts/collect-stats.py` | `/opt/twilight/collect-stats.py` | 每 5 分钟由 root 定时器运行：只读采集 `navidrome.db`、解析 `music_access.log`（`twilight_cf` 格式含 CF IP/地区）、巡检 `/var/backups/twilight` 快照、补充公网 IP 地区缓存 `geo_cache.json`，原子写入 `0640 twilight:twilight` |
 | `scripts/install-stats.sh` | 手动执行 | 方案 A 观测台一键部署脚本（默认 dry-run，`--apply` 生效：按需生成 `TWILIGHT_ADMIN_TOKEN`、安装 API/采集器/定时器、更新 Nginx 并回滚保护、覆盖 `dist/` 并清理旧 `_astro/*`） |
 | `env/twilight.env.example` | `/etc/twilight/env`（手动填写真实值并 `chmod 600`） | 环境变量模板（含 `TWILIGHT_ADMIN_TOKEN` 占位符） |
 | `nginx/security-headers.conf` | `/etc/nginx/snippets/security-headers.conf` | 主站 6 个安全响应头（在每个含 `add_header` 的 `location` 中 `include`） |
@@ -45,4 +45,4 @@ sudo bash /tmp/twilight-deploy/scripts/install-stats.sh /tmp/twilight-deploy /tm
 
 - **P0 #1 / #2 / #3 / #4**：已全部上线并验证（`twilight`/`navidrome` 非 root 运行、`/etc/twilight/env` 隔离、`/archive` 相对 `301`、Always Use HTTPS、`POST []` → `400`、移除未启用 `www`）。
 - **P1**：`vsftpd` 已停用、`40410` 已确认为 `tailscaled`、安全响应头与 `twilight-backup.timer` 已启用、Cloudflare `/audio/*` Cache Rule 已验证 `HIT`。
-- **方案 A 站点观测台（`/stats/`）**：已上线并验证（`/api/hit`、`/api/stats`、`/api/stats/detail`、5 分钟 `twilight-stats.timer`、`music_access.log` 与 `dist/stats/`）。
+- **方案 A 公开观测台（`/stats/`）与独立站长私有后台（`/owner/`）**：已全部上线并验证（`/stats/` 公开概览、`/owner/` 私有看板含真实访客 IP/地区/30 天趋势/留言删除/备份巡检、`twilight-stats.timer` 与 `music_access.log`）。

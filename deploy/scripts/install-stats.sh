@@ -17,11 +17,11 @@ if [[ "$APPLY" -eq 0 ]]; then
   echo "[DRY-RUN] Stage: ${STAGE_DIR}"
   echo "[DRY-RUN] Dist:  ${DIST_DIR} (exists: $(test -d "$DIST_DIR" && echo yes || echo no))"
   echo "Will install:"
-  echo "  - /opt/twilight/twilight_api.py (adds /api/hit, /api/stats, /api/stats/detail)"
-  echo "  - /opt/twilight/collect-stats.py + twilight-stats.{service,timer} (5 min)"
-  echo "  - /etc/nginx/sites-available/twilight (adds music_access.log, with rollback)"
+  echo "  - /opt/twilight/twilight_api.py (adds /api/hit, /api/stats, /api/owner/overview, DELETE comment)"
+  echo "  - /opt/twilight/collect-stats.py + twilight-stats.{service,timer} (5 min + IP GeoIP cache)"
+  echo "  - /etc/nginx/sites-available/twilight (forwards CF GeoIP headers + twilight_cf music log, with rollback)"
   echo "  - TWILIGHT_ADMIN_TOKEN in /etc/twilight/env (only if not set yet)"
-  echo "  - /var/www/twilight/ (updated dist/ with /stats/)"
+  echo "  - /var/www/twilight/ (updated dist/ with /stats/ and private /owner/)"
   echo "Re-run with --apply as sudo to install."
   exit 0
 fi

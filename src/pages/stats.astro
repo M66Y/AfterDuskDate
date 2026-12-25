@@ -5,16 +5,16 @@ import { site } from '../data/site';
 ---
 <Layout
   title="站点观测台"
-  description="黄昏之时主站、Navidrome 音乐站与 RK3566 运行观测台"
+  description="黄昏之时主站、Navidrome 音乐站与 RK3566 公开运行概览"
   noindex={true}
 >
   <InnerNav />
   <main class="inner stats-page home-like-main" id="main-content" tabindex="-1">
     <div id="stats-root" class="stats-wrap">
       <header class="inner-head stats-hero-head">
-        <span class="kicker">THE OBSERVATORY · TWILIGHT TELEMETRY</span>
+        <span class="kicker">THE OBSERVATORY · PUBLIC OVERVIEW</span>
         <h1>站点 <em>观测台</em></h1>
-        <p>黄昏之时主站、音乐站与 RK3566 开发板的实时运行概览。公开层仅展示汇总数据，不暴露任何访客隐私。</p>
+        <p>黄昏之时主站、音乐站与 RK3566 开发板的实时运行概览。本页仅展示公开汇总指标，不暴露任何访客隐私。</p>
         <div class="stats-hero-meta">
           <span class="stats-meta-pill" id="stats-updated">正在连接观测接口……</span>
           <button type="button" class="stats-refresh-btn" id="stats-refresh">刷新数据</button>
@@ -77,159 +77,6 @@ import { site } from '../data/site';
           </ol>
         </article>
       </section>
-
-      <section class="stats-card stats-auth-card" aria-label="站主详情解锁">
-        <div class="stats-auth-head">
-          <div>
-            <span class="stats-kicker">OWNER ACCESS · PROTECTED</span>
-            <h2>站主观测详情</h2>
-            <p>输入站主观测口令可解锁 RK3566 硬件指标、热门页面排行、音乐站账号活跃度与最近播放记录。口令仅保留在当前标签页 <code>sessionStorage</code>，关闭标签页自动清除。</p>
-          </div>
-        </div>
-        <form class="stats-auth-form" id="stats-unlock-form" autocomplete="off">
-          <label class="sr-only" for="stats-token-input">站主观测口令</label>
-          <input
-            id="stats-token-input"
-            type="password"
-            placeholder="输入站主观测口令（TWILIGHT_ADMIN_TOKEN）"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="submit" class="stats-btn-primary" id="stats-unlock-btn">解锁详情</button>
-          <button type="button" class="stats-btn-ghost" id="stats-lock-btn" hidden>锁定退出</button>
-        </form>
-        <p class="stats-auth-status" id="stats-auth-status" role="status"></p>
-      </section>
-
-      <div id="stats-detail-panel" class="stats-detail-panel" hidden>
-        <section class="stats-card stats-panel" aria-label="RK3566 硬件与服务详情">
-          <div class="stats-panel-head">
-            <div>
-              <span class="stats-kicker">RK3566 HARDWARE &amp; SYSTEMD</span>
-              <h2>开发板硬件与服务状态</h2>
-            </div>
-            <span class="stats-sub-badge" id="detail-collected-at">采样时间 --</span>
-          </div>
-          <div class="stats-hw-grid">
-            <div class="stats-hw-item">
-              <div class="stats-hw-row"><span>CPU 温度</span><strong id="hw-temp">--</strong></div>
-              <div class="stats-bar"><i id="hw-temp-bar"></i></div>
-              <small id="hw-load">平均负载 --</small>
-            </div>
-            <div class="stats-hw-item">
-              <div class="stats-hw-row"><span>内存使用</span><strong id="hw-mem">--</strong></div>
-              <div class="stats-bar"><i id="hw-mem-bar"></i></div>
-              <small id="hw-mem-sub">-- / -- MB</small>
-            </div>
-            <div class="stats-hw-item">
-              <div class="stats-hw-row"><span>根分区磁盘</span><strong id="hw-disk">--</strong></div>
-              <div class="stats-bar"><i id="hw-disk-bar"></i></div>
-              <small id="hw-disk-sub">-- / -- GB</small>
-            </div>
-          </div>
-          <div class="stats-service-badges" id="detail-services"></div>
-        </section>
-
-        <section class="stats-detail-grid" aria-label="主站热门页面与最新留言">
-          <article class="stats-card stats-panel">
-            <div class="stats-panel-head">
-              <div>
-                <span class="stats-kicker">MAIN SITE · TOP 15 PAGES</span>
-                <h2>热门页面排行</h2>
-              </div>
-            </div>
-            <div class="stats-table-wrap">
-              <table class="stats-table">
-                <thead>
-                  <tr><th>页面路径</th><th class="num">累计 PV</th><th class="num">近 7 天</th></tr>
-                </thead>
-                <tbody id="detail-top-pages">
-                  <tr><td colspan="3" class="stats-empty">暂无页面访问数据</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-
-          <article class="stats-card stats-panel">
-            <div class="stats-panel-head">
-              <div>
-                <span class="stats-kicker">GUESTBOOK · LATEST 10</span>
-                <h2>最近留言记录</h2>
-              </div>
-            </div>
-            <ul class="stats-comment-list" id="detail-comments">
-              <li class="stats-empty">暂无留言记录</li>
-            </ul>
-          </article>
-        </section>
-
-        <section class="stats-detail-grid" aria-label="音乐站账号与最近播放">
-          <article class="stats-card stats-panel">
-            <div class="stats-panel-head">
-              <div>
-                <span class="stats-kicker">NAVIDROME · ACCOUNTS</span>
-                <h2>音乐站账号活跃度</h2>
-              </div>
-            </div>
-            <div class="stats-table-wrap">
-              <table class="stats-table">
-                <thead>
-                  <tr><th>账号</th><th>角色</th><th>最近登录</th><th>最近活跃</th></tr>
-                </thead>
-                <tbody id="detail-music-users">
-                  <tr><td colspan="4" class="stats-empty">暂无账号记录</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-
-          <article class="stats-card stats-panel">
-            <div class="stats-panel-head">
-              <div>
-                <span class="stats-kicker">NAVIDROME · RECENT PLAYS</span>
-                <h2>最近 10 次播放</h2>
-              </div>
-            </div>
-            <ol class="stats-recent-list" id="detail-recent-plays">
-              <li class="stats-empty">暂无播放记录</li>
-            </ol>
-          </article>
-        </section>
-
-        <section class="stats-detail-grid" aria-label="音乐站流量与完整热播榜">
-          <article class="stats-card stats-panel">
-            <div class="stats-panel-head">
-              <div>
-                <span class="stats-kicker">NGINX · MUSIC ACCESS 7D</span>
-                <h2>音乐站近 7 天访问日志汇总</h2>
-              </div>
-              <span class="stats-sub-badge" id="detail-music-errors">4xx: 0 · 5xx: 0</span>
-            </div>
-            <div class="stats-table-wrap">
-              <table class="stats-table">
-                <thead>
-                  <tr><th>日期</th><th class="num">页面访问</th><th class="num">登录请求</th><th class="num">音频播放流</th></tr>
-                </thead>
-                <tbody id="detail-music-nginx">
-                  <tr><td colspan="4" class="stats-empty">暂无日志汇总</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-
-          <article class="stats-card stats-panel">
-            <div class="stats-panel-head">
-              <div>
-                <span class="stats-kicker">NAVIDROME · TOP 10</span>
-                <h2>曲库完整热播 Top 10</h2>
-              </div>
-            </div>
-            <ol class="stats-track-list" id="detail-top-tracks-full">
-              <li class="stats-empty">暂无播放统计</li>
-            </ol>
-          </article>
-        </section>
-      </div>
     </div>
   </main>
 </Layout>

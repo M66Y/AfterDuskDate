@@ -1,3 +1,5 @@
+log_format twilight_cf '$http_cf_connecting_ip|$remote_addr|$http_cf_ipcountry|$http_cf_region|$http_cf_ipcity [$time_local] "$request" $status $body_bytes_sent "$http_user_agent"';
+
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
@@ -19,6 +21,9 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header CF-Connecting-IP $http_cf_connecting_ip;
+        proxy_set_header CF-IPCountry $http_cf_ipcountry;
+        proxy_set_header CF-Region $http_cf_region;
+        proxy_set_header CF-IPCity $http_cf_ipcity;
         proxy_read_timeout 10s;
     }
 
@@ -60,7 +65,7 @@ server {
     listen [::]:80;
     server_name music.afterdusk.date;
 
-    access_log /var/log/nginx/music_access.log;
+    access_log /var/log/nginx/music_access.log twilight_cf;
     client_max_body_size 50M;
 
     # Custom twilight CSS theme for Navidrome

@@ -627,6 +627,112 @@ class TwilightApiTests(unittest.TestCase):
         self.assertEqual(ng2["stream_hits_7d"], 2)
         self.assertEqual(ng2["music_4xx_7d"], 1)
 
+        # Run 3: test new twilight_cf format with CF IP & Geo headers + backups scan
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(
+                f'203.0.113.88|127.0.0.1|CN|Sichuan|Chengdu [{log_dt}] "GET /app/ HTTP/1.1" 200 500 "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1"\n'
+            )
+        mod.atomic_write_json(cursor_path, c2, 0o600, "root")
+        c3, ng3 = mod.collect_music_nginx()
+        self.assertEqual(ng3["music_hits_7d"], 2)
+        self.assertEqual(ng3["recent_visits"][0]["ip"], "203.0.113.88")
+        self.assertEqual(ng3["recent_visits"][0]["country"], "CN")
+        self.assertEqual(ng3["recent_visits"][0]["city"], "Chengdu")
+        self.assertEqual(ng3["recent_visits"][0]["device"], "iOS · Safari")
+
+    def test_owner_overview_ip_geo_and_comment_delete(self):
+        self.api.ADMIN_TOKEN = "owner-unit-secret-999"
+        self.api.GEO_CACHE_PATH = os.path.join(self.tmpdir.name, "geo_cache.json")
+        with open(self.api.GEO_CACHE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "198.51.100.77": {
+                        "country": "中国",
+                        "region": "四川省",
+                        "city": "成都市",
+                        "isp": "China Telecom",
+                        "ts": 9999999999,
+                    }
+                },
+                fh,
+            )
+
+        # Record a visit with CF headers and a comment
+        code_hit, _, _ = self.req(
+            "POST",
+            "/api/hit",
+            {"page": "/archive"},
+            {
+                "CF-Connecting-IP": "198.51.100.77",
+                "CF-IPCountry": "CN",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Edg/130.0",
+            },
+        )
+        self.assertEqual(code_hit, 200)
+
+        code_c, _, data_c = self.req(
+            "POST",
+            "/api/comments",
+            {"page": "/", "name": "访客测试", "message": "带地区测试"},
+            {"CF-Connecting-IP": "198.51.100.77", "CF-IPCountry": "CN"},
+        )
+        self.assertEqual(code_c, 201)
+        cid = data_c["item"]["id"]
+
+        # Public comments and public stats must NEVER expose IP or geo
+        _, _, pub_comments = self.req("GET", "/api/comments?page=/")
+        self.assertNotIn("ip", pub_comments["items"][0])
+        self.assertNotIn("geo", pub_comments["items"][0])
+        _, _, pub_stats = self.req("GET", "/api/stats")
+        self.assertNotIn("198.51.100.77", json.dumps(pub_stats))
+
+        # Owner overview requires Bearer token
+        c401, _, _ = self.req("GET", "/api/owner/overview")
+        self.assertEqual(c401, 401)
+
+        c200, _, ov = self.req(
+            "GET",
+            "/api/owner/overview",
+            headers={"Authorization": "Bearer owner-unit-secret-999"},
+        )
+        self.assertEqual(c200, 200)
+        self.assertTrue(ov["ok"])
+        self.assertEqual(len(ov["main"]["series_30d"]), 30)
+        self.assertEqual(ov["recent_visits"][0]["ip"], "198.51.100.77")
+        self.assertIn("四川省", ov["recent_visits"][0]["geo"])
+        self.assertIn("成都市", ov["recent_visits"][0]["geo"])
+        self.assertEqual(ov["recent_visits"][0]["isp"], "China Telecom")
+        self.assertEqual(ov["recent_visits"][0]["device"], "Windows · Edge")
+        self.assertEqual(ov["comments"][0]["id"], cid)
+        self.assertEqual(ov["comments"][0]["ip"], "198.51.100.77")
+        self.assertGreaterEqual(len(ov["geo_summary"]), 1)
+
+        # DELETE comment: forbidden origin -> 403, missing token -> 401, valid -> 200, repeat -> 404
+        d403, _, _ = self.req(
+            "DELETE",
+            f"/api/owner/comments/{cid}",
+            headers={"Origin": "https://evil.example", "Authorization": "Bearer owner-unit-secret-999"},
+        )
+        self.assertEqual(d403, 403)
+
+        d401, _, _ = self.req("DELETE", f"/api/owner/comments/{cid}")
+        self.assertEqual(d401, 401)
+
+        d200, _, d_data = self.req(
+            "DELETE",
+            f"/api/owner/comments/{cid}",
+            headers={"Origin": "https://afterdusk.date", "Authorization": "Bearer owner-unit-secret-999"},
+        )
+        self.assertEqual(d200, 200)
+        self.assertEqual(d_data["deleted_id"], cid)
+
+        d404, _, _ = self.req(
+            "DELETE",
+            f"/api/owner/comments/{cid}",
+            headers={"Origin": "https://afterdusk.date", "Authorization": "Bearer owner-unit-secret-999"},
+        )
+        self.assertEqual(d404, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
