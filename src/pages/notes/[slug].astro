@@ -23,10 +23,10 @@ const dateStr = dateIso.replaceAll('-', '.');
   <div id="progress" class="note-progress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
   <InnerNav />
 
-  <main class="note-page">
+  <main class="note-page" id="main-content" tabindex="-1">
     <div class="note-shell">
       <div class="note-topbar">
-        <a class="note-back" href="/archive">← 返回归档</a>
+        <a class="note-back" href="/archive/">← 返回归档</a>
         <div class="note-tools" aria-label="阅读设置">
           <button type="button" data-size="standard" aria-pressed="true">标准</button>
           <span class="note-tools-dot" aria-hidden="true">·</span>
@@ -51,7 +51,7 @@ const dateStr = dateIso.replaceAll('-', '.');
 
         {note.data.cover && (
           <figure class="note-figure">
-            <img src={note.data.cover} alt={note.data.title} />
+            <img src={note.data.cover} alt={note.data.title} decoding="async" />
           </figure>
         )}
 

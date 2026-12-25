@@ -41,6 +41,7 @@
 | **收藏画廊** | 支持「二次元 / 生活记录 / 游戏」分区筛选、自动轮播与全屏灯箱预览 |
 | **全网免登录留言** | 直连 RK3566 上零依赖 Python + SQLite API（`/api/comments`），内置屏蔽词过滤与 IP 冷却防刷；本地开发离线时自动回退 `localStorage` |
 | **此刻近况与实时听歌** | 接入 Open-Meteo 实时天气，并通过 `/api/now-playing` 同步自建 Navidrome 当前播放状态（未播放时回落至随机歌单池） |
+| **悬浮背景音乐（BGM）** | 全站常驻可暂停悬浮播放器（`katawaredoki.m4a`，`transition:persist` 跨页不断音，`preload="none"` + `localStorage` 记忆静音，音频文件仅部署于服务端、不入公开仓库） |
 | **音乐站主题定制** | 通过 Nginx `sub_filter` 非侵入式注入浅色晴空毛玻璃 CSS，不改动 Navidrome 本体 |
 
 ---
@@ -101,15 +102,17 @@ npm run preview
 
 ```text
 AfterDuskDate/
+├── astro.config.mjs       # 站点地址与本地 dev 仅监听 127.0.0.1
+├── deploy/                # 脱敏服务端配置与运维脚本（API、Nginx、Navidrome、备份定时器）
 ├── docs/                  # RK3566 部署、维护、排障、安全备份与学习文档（共 9 篇）
-├── public/                # 静态资源（site.js、sky-canvas.js、favicon.svg、images/）
+├── public/                # 静态资源（site.js、sky-canvas.js、robots.txt、manifest、图标、images/）
 ├── src/
 │   ├── components/        # 共享组件（InnerNav、Comments）
 │   ├── content/notes/     # 笔记 Markdown 目录
 │   ├── content.config.ts  # 内容集合与分类校验
 │   ├── data/site.ts       # 站点信息、轮播池、画廊与屏蔽词配置
-│   ├── layouts/           # 公共布局与 View Transitions
-│   ├── pages/             # 首页 / 归档 / 笔记详情 / 404
+│   ├── layouts/           # 公共布局、SEO 元标签与 View Transitions
+│   ├── pages/             # 首页 / 归档 / 笔记详情 / 404 / sitemap / rss
 │   └── styles/            # 模块化样式（base / components / home / inner）
 ├── package.json
 └── README.md

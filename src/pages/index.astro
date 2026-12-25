@@ -12,7 +12,7 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
     <nav class="nav"><a class="brand" href="#home"><span class="mark">{site.nickname}</span><b>{site.latin}<br>PERSONAL SPACE</b></a>
         <div class="links" id="links"><a href="#home" aria-current="page">首页</a><a href="#about">关于</a><a href="#notes">笔记</a><a href="#gallery">画廊</a><a href="#journey">轨迹</a></div>
         <div><button class="theme" id="theme" aria-pressed="false">☾ 星空</button> <button class="menu" id="menu"
-                aria-label="打开导航" aria-expanded="false">☰</button></div>
+                aria-label="打开导航" aria-expanded="false" aria-controls="links">☰</button></div>
     </nav>
     <header class="hero" id="home">
         <canvas class="sky-canvas" aria-hidden="true"></canvas>
@@ -30,7 +30,7 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
             </div>
         </div><a class="scroll-hint" href="#about">SCROLL TO EXPLORE<i></i></a>
     </header>
-    <main class="home-main">
+    <main class="home-main" id="main-content" tabindex="-1">
     <svg class="musubi-thread" viewBox="0 0 1440 3200" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="kumihimo-grad" x1="0" y1="0" x2="0" y2="1">
@@ -85,8 +85,15 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
                 </div>
                 <p>有些记忆会在睁眼后消散，但写进文字里的天空不会。像明信片一样，寄给彼端的你。</p>
             </div>
-            <div class="filters home-filters" aria-label="按分类筛选精选笔记"><button type="button" data-home-filter="全部" aria-pressed="true">全部</button><button type="button" data-home-filter="折腾笔记" aria-pressed="false">折腾笔记</button><button type="button" data-home-filter="游戏" aria-pressed="false">游戏</button><button type="button" data-home-filter="日常随笔" aria-pressed="false">日常随笔</button></div>
-<div class="grid">{featuredNotes.map((note) => <a class="card glass reveal" data-home-category={note.data.category} href={'/notes/' + note.id}><div class="thumb" style={'background-image:url(' + note.data.cover + ')'}></div><div class="card-body"><div class="meta"><span>{note.data.category}</span><time>{note.data.date.toISOString().slice(0,10)}</time></div><span class="read-time">{note.data.readTime} 分钟阅读</span><h3>{note.data.title}</h3><p>{note.data.summary}</p><span class="read">READ THE STORY <span class="arrow" aria-hidden="true">↗</span></span></div></a>)}</div><p><a class="btn" href="/archive">全部归档{noteCount > 0 ? `（共 ${noteCount} 篇）` : ''} <span class="arrow" aria-hidden="true">↗</span></a></p></section>
+            {featuredNotes.length > 0 ? (
+              <>
+                <div class="filters home-filters" aria-label="按分类筛选精选笔记"><button type="button" data-home-filter="全部" aria-pressed="true">全部</button><button type="button" data-home-filter="折腾笔记" aria-pressed="false">折腾笔记</button><button type="button" data-home-filter="游戏" aria-pressed="false">游戏</button><button type="button" data-home-filter="日常随笔" aria-pressed="false">日常随笔</button></div>
+                <div class="grid">{featuredNotes.map((note) => <a class="card glass reveal" data-home-category={note.data.category} href={'/notes/' + note.id + '/'}><div class="thumb" style={'background-image:url(' + note.data.cover + ')'}></div><div class="card-body"><div class="meta"><span>{note.data.category}</span><time>{note.data.date.toISOString().slice(0,10)}</time></div><span class="read-time">{note.data.readTime} 分钟阅读</span><h3>{note.data.title}</h3><p>{note.data.summary}</p><span class="read">READ THE STORY <span class="arrow" aria-hidden="true">↗</span></span></div></a>)}</div>
+              </>
+            ) : (
+              <p class="home-empty">这里暂时还没有精选笔记，去归档看看吧。</p>
+            )}
+            <p><a class="btn" href="/archive/">全部归档{noteCount > 0 ? `（共 ${noteCount} 篇）` : ''} <span class="arrow" aria-hidden="true">↗</span></a></p></section>
         <section class="section" id="gallery">
             <div class="section-head reveal">
                 <div><span class="kicker">03 / GALLERY</span>
@@ -111,7 +118,10 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
                             data-category={item.category}
                             aria-label={`放大查看：${item.caption}`}
                         >
-                            <img src={item.src} alt={item.caption} loading={i === 0 ? 'eager' : 'lazy'} />
+                            <picture>
+                                {item.webp && <source srcset={item.webp} type="image/webp" />}
+                                <img src={item.src} alt={item.caption} width={item.width} height={item.height} loading={i === 0 ? 'eager' : 'lazy'} decoding="async" />
+                            </picture>
                             <span class="gallery-caption">
                                 {item.tag && <small>{item.category} · {item.tag}</small>}
                                 <strong>{item.caption}</strong>
@@ -133,7 +143,10 @@ const featuredNotes = (await getCollection('notes')).filter(n => n.data.featured
                             aria-selected={String(i === 0)}
                             aria-label={`切换到：${item.caption}`}
                         >
-                            <img src={item.src} alt="" loading="lazy" />
+                            <picture>
+                                {item.webp && <source srcset={item.webp} type="image/webp" />}
+                                <img src={item.src} alt="" width={item.width} height={item.height} loading="lazy" decoding="async" />
+                            </picture>
                         </button>
                     ))}
                 </div>

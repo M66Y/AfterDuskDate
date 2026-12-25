@@ -122,10 +122,18 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | HTML 页面（`/`、`/archive/`） | `no-cache` | 每次协商验证 | 刷新页面即可 |
 | `/_astro/*`（Astro 构建产物） | `public, immutable`（365 天） | 强缓存 | 无需手动改，Astro 会自动生成新文件名哈希 |
-| `/images/*` | `public`（30 天） | 强缓存 | 若同名覆盖图片，需去面板清除缓存或换文件名 |
+| `/images/*` | `public, max-age=2592000`（30 天） | 强缓存 | 若同名覆盖图片，需去面板清除缓存或换文件名 |
+| `/audio/*`（悬浮 BGM `katawaredoki.m4a`） | `public, max-age=2592000`（30 天，已上线） | 已配 Cache Rule，`cf-cache-status: HIT` | 更新音频时递增 `Layout.astro` 中的 `?v=YYYYMMDD-N` |
 | `/site.js`、`/sky-canvas.js` | `no-cache, must-revalidate` | **可能覆盖为 `max-age=14400`** | **必须递增 `Layout.astro` 中的 `?v=YYYYMMDD-N`** |
 | `/_twilight/music.css` | `no-cache, must-revalidate` | 按 URL 缓存/重验证 | **必须递增 `twilight.nginx` 中的 `?v=YYYYMMDD-N`** |
 | `/api/*` | `no-store`（后端返回） | 不缓存 | 无需操作 |
+
+### 为 `/audio/*` 配置 Cloudflare Cache Rule（已于 2026-12-25 完成并验证 `HIT`）
+Cloudflare 默认不会缓存 `.m4a` 音频文件，已在控制台添加规则：
+1. 进入 **缓存（Caching）→ Cache Rules → Create rule**。
+2. 匹配条件：`URI Path` **starts with** `/audio/`（可按需同时限定主机名 `afterdusk.date`）。
+3. 缓存资格：选择 **Eligible for cache**，Edge TTL 设为 **30 days / 1 month**。
+4. 实测验证：`curl.exe -sI "https://afterdusk.date/audio/katawaredoki.m4a?v=20261225-1"` 返回 **`cf-cache-status: HIT`**（4.07 MB 完整拉取从 `14.63s` 降至 `1.25s`）。
 
 ### 手动清除 Cloudflare 缓存（备用）
 如果覆盖了同名图片等没有 `?v=` 参数的资源：
@@ -164,5 +172,7 @@ flowchart LR
 
 ## 8. 我的补充笔记 / 待办
 
+- [x] 在 Cloudflare 面板为 `/audio/*` 添加 Cache Rule（已验证 `cf-cache-status: HIT`）
+- [x] 开启 **Always Use HTTPS**（实测 `http://afterdusk.date/` → `301 https://afterdusk.date/`）、Nginx 增加 `absolute_redirect off;` 并移除未使用的 `www.afterdusk.date`
 - [ ] 记录域名每年续费日期与绑定支付方式提醒（**不要写卡号/CVV**）
 - [ ] 需要新增子域名时，在第 4 节表格中同步追加记录

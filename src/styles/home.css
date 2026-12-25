@@ -79,24 +79,6 @@ body.dusk .home-main {
     aspect-ratio: 1.8;
 }
 
-#works .project {
-    position: relative;
-    border: 0;
-    background: radial-gradient(420px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(180, 225, 244, var(--spot, 0)), transparent 65%), linear-gradient(180deg, rgba(255, 219, 205, .08), rgba(29, 32, 59, .2));
-    box-shadow: none;
-}
-
-#works .film-frame {
-    aspect-ratio: 16 / 9;
-    height: auto;
-    border: 0;
-    box-shadow: 0 18px 55px rgba(20, 20, 43, .24);
-}
-
-#works .film {
-    height: 100%;
-}
-
 #journey .journey {
     position: relative;
     gap: 24px;
@@ -277,8 +259,7 @@ body.dusk .home-main {
     transition-delay: .24s;
 }
 
-.js .home-main .card.visible:hover,
-.js .home-main .project.visible:hover {
+.js .home-main .card.visible:hover {
     transition-delay: 0s;
     transform: translateY(-4px);
 }
@@ -294,11 +275,7 @@ body.dusk .home-main {
     transition: opacity .35s ease;
 }
 
-#works .spotlight {
-    background: radial-gradient(360px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(184, 229, 255, .15), transparent 65%);
-}
-
-.home-main :is(.card, .project):hover>.spotlight {
+.home-main .card:hover>.spotlight {
     opacity: 1;
 }
 
@@ -375,8 +352,7 @@ body.dusk .home-main {
 
     .js .home-main .reveal,
     .js .home-main .section-head.reveal>*,
-    .js .home-main .card.visible:hover,
-    .js .home-main .project.visible:hover {
+    .js .home-main .card.visible:hover {
         opacity: 1;
         transform: none;
         filter: none;
@@ -627,11 +603,6 @@ body:has(.home-like-main)::before {
     will-change: translate;
 }
 
-.home-main #works .project {
-    translate: 0 var(--proj-y, 0px);
-    will-change: translate;
-}
-
 .home-main #journey .step {
     translate: 0 var(--step-y, 0px);
     will-change: translate;
@@ -652,13 +623,11 @@ body:has(.home-like-main)::before {
     will-change: translate;
 }
 
-#notes .card h3,
-#works .project h3 {
+#notes .card h3 {
     transition: color .38s var(--ease-ui), text-shadow .38s var(--ease-ui), transform .38s var(--ease-ui);
 }
 
-#notes .card:hover h3,
-#works .project:hover h3 {
+#notes .card:hover h3 {
     color: #fff6e6;
     text-shadow: 0 0 18px rgba(255, 224, 174, .32);
     transform: translateX(3px);
@@ -679,8 +648,7 @@ body:has(.home-like-main)::before {
         scale: 1;
     }
 
-    #notes .card:hover h3,
-    #works .project:hover h3 {
+    #notes .card:hover h3 {
         transform: none;
         text-shadow: none;
     }
@@ -708,9 +676,8 @@ body:has(.home-like-main)::before {
     }
 }
 
-/* Subtle 3D perspective tilt on hover for notes & works */
-#notes .card:hover,
-#works .project:hover {
+/* Subtle 3D perspective tilt on hover for notes */
+#notes .card:hover {
     transform: perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-5px);
 }
 
@@ -725,7 +692,6 @@ body:has(.home-like-main)::before {
     .home-main .profile,
     .home-main .section-head h2,
     .home-main .section-head p,
-    .home-main #works .project,
     .home-main #journey .step,
     .home-main .now-card {
         translate: none;
@@ -737,8 +703,7 @@ body:has(.home-like-main)::before {
         color: var(--gold);
     }
 
-    #notes .card:hover,
-    #works .project:hover {
+    #notes .card:hover {
         transform: none;
     }
 }

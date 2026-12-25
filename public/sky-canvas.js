@@ -194,7 +194,7 @@
       w = hero.clientWidth || 1; h = hero.clientHeight || 1;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-      draw(0, 0.016);
+      draw(last || 0, 0.016);
     }
     function tick(t) {
       raf = 0;
@@ -232,13 +232,19 @@
     ro?.observe(hero);
     const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { visible = es[0].isIntersecting; start(); }) : null;
     io?.observe(hero);
+    const themeMo = 'MutationObserver' in window
+      ? new MutationObserver(() => {
+          if (motion.matches) draw(last || 0, 0.016);
+        })
+      : null;
+    themeMo?.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     cleanups.push(() => {
       dead = true; cancelAnimationFrame(raf);
       hero.removeEventListener('pointermove', onMove);
       hero.removeEventListener('pointerdown', onDown);
       hero.removeEventListener('pointerleave', onLeave);
       window.removeEventListener('resize', resize);
-      ro?.disconnect(); io?.disconnect();
+      ro?.disconnect(); io?.disconnect(); themeMo?.disconnect();
     });
     resize(); start();
   }
@@ -335,7 +341,11 @@
       ctx.globalAlpha = 1;
       raf = requestAnimationFrame(frame);
     }
-    const onMove = (e) => { cursorX = e.clientX; cursorY = e.clientY; };
+    const onMove = (e) => {
+      const r = canvas.getBoundingClientRect();
+      cursorX = e.clientX - r.left;
+      cursorY = e.clientY - r.top;
+    };
     const onLeave = () => { cursorX = -9999; cursorY = -9999; };
     main.addEventListener('pointermove', onMove, { passive: true });
     main.addEventListener('pointerleave', onLeave, { passive: true });
@@ -367,6 +377,19 @@
     initAmbientCanvas();
   }
 
-  document.addEventListener('astro:page-load', initAll);
-  if (document.readyState !== 'loading') initAll();
+  let bootstrapped = false;
+  let lastBootUrl = '';
+  let lastBootAt = 0;
+  const runAll = () => {
+    const now = Date.now();
+    if (lastBootUrl === location.href && now - lastBootAt < 250) return;
+    lastBootUrl = location.href;
+    lastBootAt = now;
+    bootstrapped = true;
+    initAll();
+  };
+  document.addEventListener('astro:page-load', runAll);
+  if (document.readyState !== 'loading') {
+    setTimeout(() => { if (!bootstrapped) runAll(); }, 0);
+  }
 })();

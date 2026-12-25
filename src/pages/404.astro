@@ -2,4 +2,4 @@
 import Layout from '../layouts/Layout.astro';
 import InnerNav from '../components/InnerNav.astro';
 ---
-<Layout title="未找到页面"><InnerNav /><main class="not-found"><span class="kicker">404 / LOST IN KATAWARE-DOKI</span><h1>黄昏的另一侧</h1><p>这片星空之外，暂时没有找到那页记忆——也许它正随风飞向了另一个时空。</p><a class="btn primary" href="/">回到同一片天空 <span aria-hidden="true">↑</span></a></main></Layout>
+<Layout title="未找到页面" noindex><InnerNav /><main class="not-found" id="main-content" tabindex="-1"><span class="kicker">404 / LOST IN KATAWARE-DOKI</span><h1>黄昏的另一侧</h1><p>这片星空之外，暂时没有找到那页记忆——也许它正随风飞向了另一个时空。</p><a class="btn primary" href="/">回到同一片天空 <span aria-hidden="true">↑</span></a></main></Layout>

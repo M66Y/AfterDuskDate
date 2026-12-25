@@ -1,0 +1,20 @@
+MusicFolder = "/srv/music"
+DataFolder = "/var/lib/navidrome"
+Address = "127.0.0.1"
+Port = 4533
+LogLevel = "warn"
+DefaultLanguage = "zh-Hans"
+DefaultTheme = "Light"
+UILoginBackgroundURL = "https://afterdusk.date/images/hero.jpg"
+UIWelcomeMessage = "黄昏之时 · 私藏歌单"
+EnableSharing = true
+EnableExternalServices = false
+EnableReportRealPaths = false
+DevActivityPanel = false
+DevUIShowConfig = false
+
+[Scanner]
+Schedule = "@every 1h"
+
+[Plugins]
+Enabled = false

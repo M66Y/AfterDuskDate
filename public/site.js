@@ -9,6 +9,18 @@
     pageCleanup.push(() => target.removeEventListener(event, handler, opts));
   }
 
+  function fetchWithTimeout(url, opts = {}, timeoutMs = 8000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abortOnCleanup = () => controller.abort();
+    pageCleanup.push(abortOnCleanup);
+    return fetch(url, { ...opts, signal: controller.signal }).finally(() => {
+      clearTimeout(timer);
+      const idx = pageCleanup.indexOf(abortOnCleanup);
+      if (idx >= 0) pageCleanup.splice(idx, 1);
+    });
+  }
+
   function cleanup() {
     pageCleanup.forEach((fn) => fn());
     pageCleanup = [];
@@ -19,8 +31,8 @@
   }
 
   // One-time global listeners
-  if (!window.__musubiGlobalBound) {
-    window.__musubiGlobalBound = true;
+  if (!window.__twilightGlobalBound) {
+    window.__twilightGlobalBound = true;
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -233,6 +245,7 @@
     // Copy link button feedback
     const copyLink = $('#copy-link');
     let copyTimer;
+    pageCleanup.push(() => clearTimeout(copyTimer));
     if (copyLink) {
       on(copyLink, 'click', async () => {
         try {
@@ -273,10 +286,11 @@
     const form = $('#guest-form');
     const list = $('#guest-list');
     let guestBtnTimer;
+    pageCleanup.push(() => clearTimeout(guestBtnTimer));
     let lastSubmitAt = 0;
     if (form && list) {
       const pagePath = location.pathname.replace(/\/$/, '') || '/';
-      const storageKey = `${form.dataset.storageKey || 'musubi-comments'}:${pagePath}`;
+      const storageKey = `${form.dataset.storageKey || 'twilight-comments'}:${pagePath}`;
       const blockedWords = (form.dataset.blockedWords || '')
         .split(',')
         .map((w) => w.trim().toLowerCase())
@@ -320,7 +334,7 @@
       };
 
       // Load comments from RK3566 API first, fallback to localStorage if offline/local dev
-      fetch(`/api/comments?page=${encodeURIComponent(pagePath)}`, { cache: 'no-store' })
+      fetchWithTimeout(`/api/comments?page=${encodeURIComponent(pagePath)}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no api'))))
         .then((data) => {
           if (data?.ok && Array.isArray(data.items)) {
@@ -336,7 +350,11 @@
         const status = $('#guest-status');
         const name = $('#guest-name').value.trim();
         const message = $('#guest-text').value.trim();
-        if (!name || !message) return;
+        const website = $('#guest-website')?.value || '';
+        if (!name || !message) {
+          if (status) status.textContent = '请填写名字和留言内容（不能全是空格）。';
+          return;
+        }
 
         const waitMs = cooldownMs - (Date.now() - lastSubmitAt);
         if (lastSubmitAt && waitMs > 0) {
@@ -352,7 +370,7 @@
           const resp = await fetch('/api/comments', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ page: pagePath, name, message }),
+            body: JSON.stringify({ page: pagePath, name, message, website }),
           });
           if (resp.status === 404 || resp.status >= 502) {
             throw new Error('api unavailable');
@@ -492,46 +510,108 @@
           if (pos >= 0) { showPos(pos); startAuto(); }
         });
       });
+      let lightboxOpen = false;
+      let prevOverflow = '';
+      let lastTrigger = null;
       on(gallery, 'pointerenter', stopAuto);
-      on(gallery, 'pointerleave', startAuto);
+      on(gallery, 'pointerleave', () => {
+        if (!lightboxOpen) startAuto();
+      });
 
-      // Lightbox on clicking active slide
-      const openLightbox = (imgSrc, caption) => {
+      // Lightbox on clicking active slide (scroll lock, keyboard arrows, focus restore)
+      const restoreBodyScroll = () => {
+        if (lightboxOpen) {
+          document.body.style.overflow = prevOverflow;
+          lightboxOpen = false;
+        }
+      };
+      const readSlideMedia = (slideEl) => {
+        const img = slideEl?.querySelector('img');
+        const src = img?.currentSrc || img?.src || '';
+        const cap = slideEl?.querySelector('strong')?.textContent || img?.alt || '';
+        return { src, cap };
+      };
+      const updateLightboxContent = (box) => {
+        if (!box || !visibleIndices.length) return;
+        const slideEl = slides[visibleIndices[currentPos]];
+        const { src, cap } = readSlideMedia(slideEl);
+        const imgEl = box.querySelector('img');
+        const capEl = box.querySelector('p');
+        if (imgEl && src) { imgEl.src = src; imgEl.alt = cap; }
+        if (capEl) capEl.textContent = cap;
+        box.setAttribute('aria-label', cap || '图片预览');
+      };
+      const closeLightbox = () => {
+        const box = document.querySelector('.gallery-lightbox');
+        if (!box) { restoreBodyScroll(); return; }
+        restoreBodyScroll();
+        box.classList.remove('is-open');
+        setTimeout(() => box.remove(), 220);
+        lastTrigger?.focus?.();
+        lastTrigger = null;
+        startAuto();
+      };
+      const openLightbox = (triggerSlide) => {
+        const { src, cap } = readSlideMedia(triggerSlide);
+        if (!src) return;
         document.querySelector('.gallery-lightbox')?.remove();
+        lastTrigger = triggerSlide;
+        if (!lightboxOpen) {
+          prevOverflow = document.body.style.overflow;
+          document.body.style.overflow = 'hidden';
+          lightboxOpen = true;
+        }
         const box = document.createElement('div');
         box.className = 'gallery-lightbox';
         box.setAttribute('role', 'dialog');
         box.setAttribute('aria-modal', 'true');
-        box.setAttribute('aria-label', caption || '图片预览');
+        box.setAttribute('aria-label', cap || '图片预览');
         const img = document.createElement('img');
-        img.src = imgSrc;
-        img.alt = caption || '';
-        const cap = document.createElement('p');
-        cap.textContent = caption || '';
+        img.src = src;
+        img.alt = cap;
+        const capEl = document.createElement('p');
+        capEl.textContent = cap;
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'lightbox-close';
         close.textContent = '×';
         close.setAttribute('aria-label', '关闭预览');
-        box.append(close, img, cap);
-        const closeBox = () => { box.classList.remove('is-open'); setTimeout(() => box.remove(), 220); startAuto(); };
-        box.addEventListener('click', (e) => { if (e.target === box || e.target === close) closeBox(); });
+        box.append(close, img, capEl);
+        box.addEventListener('click', (e) => {
+          if (e.target === box || e.target === close) closeLightbox();
+        });
         document.body.append(box);
-        requestAnimationFrame(() => box.classList.add('is-open'));
+        requestAnimationFrame(() => {
+          box.classList.add('is-open');
+          close.focus();
+        });
         stopAuto();
       };
       slides.forEach((s) => {
-        on(s, 'click', () => {
-          const img = s.querySelector('img');
-          const cap = s.querySelector('strong')?.textContent || img?.alt || '';
-          if (img?.src) openLightbox(img.src, cap);
-        });
+        on(s, 'click', () => openLightbox(s));
       });
 
       on(document, 'keydown', (e) => {
-        if (e.key === 'Escape') document.querySelector('.gallery-lightbox')?.click();
+        if (!lightboxOpen) return;
+        const box = document.querySelector('.gallery-lightbox');
+        if (!box) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeLightbox();
+        } else if (e.key === 'ArrowLeft' && visibleIndices.length > 1) {
+          e.preventDefault();
+          showPos(currentPos - 1);
+          updateLightboxContent(box);
+        } else if (e.key === 'ArrowRight' && visibleIndices.length > 1) {
+          e.preventDefault();
+          showPos(currentPos + 1);
+          updateLightboxContent(box);
+        }
       });
-      pageCleanup.push(stopAuto);
+      pageCleanup.push(() => {
+        stopAuto();
+        restoreBodyScroll();
+      });
       applyGalleryCategory('全部');
     }
 
@@ -603,7 +683,7 @@
       setField('status', pick(cfg?.statusPool, cfg?.status));
 
       // Poll RK3566 /api/now-playing (Navidrome) gracefully; fallback stays on listeningPool
-      fetch('/api/now-playing')
+      fetchWithTimeout('/api/now-playing')
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no api'))))
         .then((data) => {
           if (data?.playing && data?.title) {
@@ -618,7 +698,7 @@
 
       const w = cfg?.weather;
       if (w?.latitude != null && w?.longitude != null) {
-        const cacheKey = `musubi-weather:${w.city || 'city'}`;
+        const cacheKey = `twilight-weather:${w.city || 'city'}`;
         const weatherText = (code) => {
           if (code === 0) return '晴';
           if (code <= 3) return code === 1 ? '晴间多云' : code === 2 ? '多云' : '阴';
@@ -646,7 +726,7 @@
           applyWeather(cached);
         } else {
           const url = `https://api.open-meteo.com/v1/forecast?latitude=${w.latitude}&longitude=${w.longitude}&current=temperature_2m,weather_code&daily=sunset&timezone=Asia%2FShanghai&forecast_days=1`;
-          fetch(url)
+          fetchWithTimeout(url)
             .then((r) => (r.ok ? r.json() : Promise.reject(new Error('weather failed'))))
             .then((data) => {
               const temp = Math.round(data?.current?.temperature_2m);
@@ -672,7 +752,6 @@
       const scrollBio = atmosphereMain.querySelector('.bio');
       const scrollProfile = atmosphereMain.querySelector('.profile');
       const scrollNowCards = [...atmosphereMain.querySelectorAll('.now-card')];
-      const scrollProjects = [...atmosphereMain.querySelectorAll('#works .project')];
       const scrollSteps = [...atmosphereMain.querySelectorAll('#journey .step')];
 
       const homeRibbon = document.createElement('div');
@@ -703,7 +782,6 @@
           scrollBio?.querySelector('p')?.style.removeProperty('--bio-px');
           scrollProfile?.style.removeProperty('--profile-y');
           scrollNowCards.forEach((c) => { c.style.removeProperty('--card-y'); c.querySelector('p')?.style.removeProperty('--card-py'); });
-          scrollProjects.forEach((c) => c.style.removeProperty('--proj-y'));
           scrollSteps.forEach((c) => { c.style.removeProperty('--step-y'); c.querySelector('h3')?.style.removeProperty('--step-hx'); });
           return;
         }
@@ -747,11 +825,6 @@
           scrollBio.querySelector('p')?.style.setProperty('--bio-px', (p * 18).toFixed(1) + 'px');
           scrollProfile.style.setProperty('--profile-y', (-p * 28).toFixed(1) + 'px');
         }
-        scrollProjects.forEach((proj, i) => {
-          const r = proj.getBoundingClientRect();
-          const p = Math.max(-1, Math.min(1, (r.top + r.height * 0.5 - vh * 0.5) / (vh * 0.8)));
-          proj.style.setProperty('--proj-y', (p * (i % 2 === 0 ? 24 : -24)).toFixed(1) + 'px');
-        });
         scrollSteps.forEach((step, i) => {
           const r = step.getBoundingClientRect();
           const p = Math.max(-1, Math.min(1, (r.top + r.height * 0.5 - vh * 0.5) / (vh * 0.85)));
@@ -795,7 +868,7 @@
 
     // Spotlight & subtle 3D tilt + magnetic primary buttons
     if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-      document.querySelectorAll('#notes .card, #works .project, .now-card').forEach((card) => {
+      document.querySelectorAll('#notes .card, .now-card').forEach((card) => {
         if (card.querySelector('.spotlight')) return;
         const layer = document.createElement('span');
         layer.className = 'spotlight';
@@ -861,10 +934,10 @@
     };
 
     const isUserPaused = () => {
-      try { return sessionStorage.getItem(KEY) === 'paused'; } catch { return false; }
+      try { return localStorage.getItem(KEY) === 'paused'; } catch { return false; }
     };
     const setUserPaused = (paused) => {
-      try { sessionStorage.setItem(KEY, paused ? 'paused' : 'playing'); } catch { }
+      try { localStorage.setItem(KEY, paused ? 'paused' : 'playing'); } catch { }
     };
 
     audio.addEventListener('play', syncUI);
@@ -877,9 +950,16 @@
       document.removeEventListener('pointerdown', resumeOnInteract, true);
       document.removeEventListener('keydown', resumeOnInteract, true);
     };
+    const IGNORED_KEYS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
     const resumeOnInteract = (e) => {
+      if (e.type === 'keydown' && IGNORED_KEYS.has(e.key)) {
+        return;
+      }
       if (e.target?.closest?.('#bgm-toggle')) {
         disarm();
+        return;
+      }
+      if (e.target?.closest?.('a[target="_blank"], a[href^="https://music."], a[href^="http://music."]')) {
         return;
       }
       disarm();
@@ -910,12 +990,20 @@
     }
   }
 
-  document.addEventListener('astro:page-load', () => {
+  let bootstrapped = false;
+  let lastBootUrl = '';
+  let lastBootAt = 0;
+  const runBootstrap = () => {
+    const now = Date.now();
+    if (lastBootUrl === location.href && now - lastBootAt < 250) return;
+    lastBootUrl = location.href;
+    lastBootAt = now;
+    bootstrapped = true;
     initBgm();
     initSite();
-  });
+  };
+  document.addEventListener('astro:page-load', runBootstrap);
   if (document.readyState !== 'loading') {
-    initBgm();
-    initSite();
+    setTimeout(() => { if (!bootstrapped) runBootstrap(); }, 0);
   }
 })();

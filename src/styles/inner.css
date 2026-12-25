@@ -46,7 +46,7 @@
 
 .timeline-year-label {
     margin: 0;
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-size: clamp(1.9rem, 3.2vw, 2.5rem);
     font-weight: 400;
     letter-spacing: .12em;
@@ -153,7 +153,7 @@
 
 .home-like-main .tl-main h3 {
     margin: 0;
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-size: 1.24rem;
     font-weight: 400;
     letter-spacing: .06em;
@@ -419,7 +419,7 @@
 
 .detail-post-nav strong {
     display: block;
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400;
     font-size: 1.08rem;
     color: var(--ink);
@@ -525,31 +525,7 @@
 }
 
 
-/* Ensure custom work covers frame cleanly on homepage cards */
-#works .project .film {
-    background-size: cover;
-    background-position: center 32%;
-    position: relative;
-    isolation: isolate;
-}
-
-#works .project .film::before {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 46%;
-    z-index: -1;
-    background: linear-gradient(0deg, rgba(12, 19, 42, .68), transparent);
-    pointer-events: none;
-}
-
-#works .project:nth-child(1) .film,
-#works .project:nth-child(2) .film {
-    background-position: center 30%;
-}
-
-
-/* Inner pages (/archive, /notes/[slug], /works/[slug]):
+/* Inner pages (/archive, /notes/[slug]):
    Sunlit azure sky + Mitsuha crimson red-thread + prismatic comet-star aesthetic */
 body:has(.home-like-main) {
     --inner-sky-top: #1a3362;
@@ -1005,7 +981,6 @@ textarea,
 select,
 summary,
 .card,
-.project,
 .archive-item,
 .timeline-row {
     -webkit-tap-highlight-color: transparent;
@@ -1233,12 +1208,18 @@ body.dusk .home-main+.footer {
 .ambient-canvas {
     position: sticky !important;
     top: 0 !important;
-    display: block !important;
+    display: block;
     margin-bottom: -100vh !important;
     width: 100% !important;
     height: 100vh !important;
     pointer-events: none !important;
     z-index: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ambient-canvas {
+        display: none !important;
+    }
 }
 
 /* Trim glass blur radius slightly so scrolling many cards stays locked at 60/120fps */
@@ -1256,14 +1237,14 @@ body.dusk .home-main+.footer {
     -webkit-backdrop-filter: blur(8px) !important;
 }
 
-/* Comments section (Giscus + localStorage fallback) */
+/* Comments section (/api/comments + localStorage fallback) */
 .detail-comments-section {
     max-width: 780px;
     margin: 56px auto 0;
 }
 
 .comments-heading {
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400;
     font-size: 1.55rem;
     margin: 0 0 20px;
@@ -1420,6 +1401,12 @@ body.dusk .home-main #guest-list li {
     z-index: 1;
 }
 
+.gallery-slide picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
 .gallery-slide img {
     width: 100%;
     height: 100%;
@@ -1460,7 +1447,7 @@ body.dusk .home-main #guest-list li {
 }
 
 .gallery-caption strong {
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400;
     font-size: clamp(1.05rem, 2vw, 1.35rem);
     color: #fff;
@@ -1523,6 +1510,12 @@ body.dusk .home-main #guest-list li {
     opacity: .56;
     cursor: pointer;
     transition: opacity .3s var(--ease-ui), border-color .3s var(--ease-ui), transform .3s var(--ease-ui);
+}
+
+.gallery-thumb picture {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .gallery-thumb img {
@@ -1779,7 +1772,7 @@ body.dusk .note-paper {
 
 .note-title {
     margin: 0 0 14px;
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400;
     font-size: clamp(1.9rem, 4.2vw, 2.75rem);
     line-height: 1.3;
@@ -1832,7 +1825,7 @@ body.dusk .note-paper {
 .note-prose h2,
 .note-prose h3 {
     color: #f6f7fb;
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400;
     letter-spacing: .04em;
     margin: 2.2em 0 .8em;
@@ -1847,7 +1840,7 @@ body.dusk .note-paper {
     padding: 4px 0 4px 20px;
     border-left: 2px solid rgba(232, 96, 114, .75);
     color: rgba(248, 226, 214, .88);
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-size: 1.06em;
 }
 
@@ -1923,7 +1916,7 @@ body.dusk .note-pager-link {
 }
 
 .note-pager-link strong {
-    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400;
     font-size: 1rem;
     color: #f4f6fb;

@@ -18,7 +18,7 @@ const counts = Object.fromEntries(
 // Group sorted notes by year
 const yearGroups: { year: string; items: typeof notes }[] = [];
 for (const note of notes) {
-  const year = String(note.data.date.getFullYear());
+  const year = String(note.data.date.getUTCFullYear());
   let group = yearGroups.find((g) => g.year === year);
   if (!group) {
     group = { year, items: [] };
@@ -29,7 +29,7 @@ for (const note of notes) {
 ---
 <Layout title="笔记归档">
   <InnerNav />
-  <main class="inner archive home-like-main">
+  <main class="inner archive home-like-main" id="main-content" tabindex="-1">
     <header class="inner-head archive-hero-head">
       <span class="kicker">THE ARCHIVE · {notes.length} ENTRIES</span>
       <h1>所有 <em>笔记</em></h1>
@@ -49,7 +49,7 @@ for (const note of notes) {
       <input
         id="archive-search"
         type="search"
-        placeholder="搜索笔记标题或摘要……"
+        placeholder="搜索笔记标题、摘要或标签……"
         aria-label="搜索笔记"
         autocomplete="off"
       />
@@ -77,7 +77,7 @@ for (const note of notes) {
                   class="timeline-row archive-item"
                   data-category={note.data.category}
                   data-cover={note.data.cover}
-                  data-search={`${note.data.title} ${note.data.summary} ${note.data.category}`.toLowerCase()}
+                  data-search={`${note.data.title} ${note.data.summary} ${note.data.category} ${note.data.tags.join(' ')}`.toLowerCase()}
                   href={'/notes/' + note.id}
                 >
                   <time class="tl-date" datetime={note.data.date.toISOString().slice(0, 10)}>

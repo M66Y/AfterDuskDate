@@ -19,7 +19,7 @@ const { mode = 'guestbook' } = Astro.props;
   <form
     id="guest-form"
     class="glass note-form"
-    data-storage-key={`musubi-comments:${mode}`}
+    data-storage-key={`twilight-comments:${mode}`}
     data-blocked-words={(site.comments?.blockedWords || []).join(',')}
     data-cooldown={String(site.comments?.cooldownSeconds ?? 5)}
   >
@@ -38,6 +38,10 @@ const { mode = 'guestbook' } = Astro.props;
       required
       placeholder="想说的话……"
     ></textarea>
+    <div class="hp-field" aria-hidden="true">
+      <label for="guest-website">留空即可</label>
+      <input id="guest-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+    </div>
     <button class="btn primary" type="submit">系上红绳 · 留下便签</button>
     <p role="status" id="guest-status">
       免登录直接留言，全网访客共同可见（已开启屏蔽词与防刷保护）。

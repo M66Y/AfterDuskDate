@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Tunnel client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+TimeoutStartSec=60
+Type=notify
+ExecStart=/usr/bin/cloudflared --no-autoupdate --edge-ip-version 4 --protocol http2 tunnel run --token-file /etc/cloudflared/token
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

@@ -21,9 +21,35 @@ body {
     margin: 0;
     background: var(--base);
     color: var(--ink);
-    font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
     line-height: 1.8;
     transition: background 1s, color 1s
+}
+
+.skip-link {
+    position: fixed;
+    top: -100%;
+    left: 16px;
+    z-index: 1000;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: #132554;
+    color: #fff8e8;
+    border: 1px solid var(--gold);
+    font-size: 14px;
+    transition: top .18s ease
+}
+
+.skip-link:focus {
+    top: 16px
+}
+
+.hp-field {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden
 }
 
 body.dusk {
@@ -56,7 +82,7 @@ p {
 h1,
 h2,
 h3 {
-    font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+    font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
     font-weight: 400
 }
 
@@ -337,7 +363,6 @@ main {
 
 .profile p,
 .card p,
-.project p,
 .step p {
     color: var(--muted);
     font-size: 12px;
@@ -420,47 +445,6 @@ main {
     letter-spacing: .15em;
     margin-top: 20px;
     color: #dbeaff
-}
-
-.projects {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 24px
-}
-
-.project {
-    padding: 0;
-    overflow: hidden;
-    text-align: left;
-    transition: .5s
-}
-
-.film {
-    aspect-ratio: 16/9;
-    background: linear-gradient(0deg, #111b39cc, transparent), url('/images/hero.jpg') center 45%/cover;
-    display: flex;
-    align-items: end;
-    padding: 24px;
-    font-size: 10px;
-    letter-spacing: .2em;
-    transition: .7s
-}
-
-.project:nth-child(2) .film {
-    background-position: center 80%
-}
-
-.project:hover .film {
-    transform: scale(1.04)
-}
-
-.project-info {
-    padding: 24px
-}
-
-.project h3 {
-    font-size: 24px;
-    letter-spacing: .1em
 }
 
 .journey {
@@ -606,7 +590,6 @@ main {
     }
 
     .about-grid,
-    .projects,
     .journey {
         grid-template-columns: 1fr;
         gap: 30px

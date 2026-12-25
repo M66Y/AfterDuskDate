@@ -1,0 +1,8 @@
+[Unit]
+Description=Twilight SQLite & Config Backup
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/twilight/backup-twilight.py
+UMask=0077

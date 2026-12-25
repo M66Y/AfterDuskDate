@@ -1,0 +1,93 @@
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name afterdusk.date _;
+    absolute_redirect off;
+
+    root /var/www/twilight;
+    index index.html;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml application/xml;
+
+    location /api/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        proxy_hide_header X-Content-Type-Options;
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header CF-Connecting-IP $http_cf_connecting_ip;
+        proxy_read_timeout 10s;
+    }
+
+    location ~* ^/(site|sky-canvas)\.js$ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+    }
+
+    location /_astro/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    location /images/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=2592000" always;
+    }
+
+    location /audio/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=2592000" always;
+    }
+
+    location / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri/ $uri/index.html =404;
+    }
+
+    error_page 404 /404.html;
+    location = /404.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        internal;
+    }
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name music.afterdusk.date;
+
+    client_max_body_size 50M;
+
+    # Custom twilight CSS theme for Navidrome
+    location = /_twilight/music.css {
+        include /etc/nginx/snippets/music-security-headers.conf;
+        add_header X-Content-Type-Options "nosniff" always;
+        alias /var/www/twilight-music/music.css;
+        default_type text/css;
+        add_header Cache-Control "no-cache, must-revalidate" always;
+    }
+
+    location / {
+        include /etc/nginx/snippets/music-security-headers.conf;
+        proxy_pass http://127.0.0.1:4533;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Accept-Encoding "";
+        proxy_buffering off;
+
+        sub_filter_once off;
+        sub_filter '<html lang="en">' '<html lang="zh-Hans">';
+        sub_filter '<meta name="theme-color" content="#ffffff">' '<meta name="theme-color" content="#e8f3ff">';
+        sub_filter '<meta property="og:site_name" content="Navidrome">' '<meta property="og:site_name" content="黄昏之时 · 音乐">';
+        sub_filter '<meta property="og:title" content="">' '<meta property="og:title" content="黄昏之时 · 音乐">';
+        sub_filter '<title>Navidrome</title>' '<title>黄昏之时 · 音乐</title>';
+        sub_filter '</head>' '<link rel="icon" type="image/svg+xml" href="https://afterdusk.date/favicon.svg"><link rel="stylesheet" href="/_twilight/music.css?v=20261224-16"></head>';
+    }
+}

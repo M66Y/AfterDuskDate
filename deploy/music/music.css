@@ -1,0 +1,856 @@
+/* 黄昏之时 · Navidrome v0.66.0 浅色晴空毛玻璃主题 (v8 - Vinyl, toolbar & drawer specificity fixes) */
+:root {
+  color-scheme: light;
+  --tw-sky-top: #cfe2fa;
+  --tw-sky-mid: #e8e5f5;
+  --tw-sky-bottom: #f9e1d9;
+  --tw-glass: rgba(255, 253, 250, 0.80);
+  --tw-glass-bar: rgba(255, 253, 250, 0.84);
+  --tw-glass-strong: rgba(255, 253, 250, 0.94);
+  --tw-hover: rgba(30, 41, 72, 0.065);
+  --tw-border: rgba(255, 255, 255, 0.90);
+  --tw-border-soft: rgba(30, 41, 72, 0.10);
+  --tw-crimson: #d94858;
+  --tw-crimson-soft: rgba(217, 72, 88, 0.13);
+  --tw-crimson-glow: rgba(217, 72, 88, 0.34);
+  --tw-ink: #1b2744;
+  --tw-muted: #4f5f7d;
+  --tw-shadow: 0 12px 32px rgba(38, 56, 98, 0.09);
+}
+
+/* 1. Full-viewport twilight sky gradient */
+html,
+body {
+  background: transparent !important;
+  color: var(--tw-ink) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 85% 55% at 14% 8%, rgba(124, 178, 248, 0.45), transparent 62%),
+    radial-gradient(ellipse 75% 50% at 88% 16%, rgba(245, 188, 198, 0.42), transparent 60%),
+    radial-gradient(ellipse 92% 46% at 52% 96%, rgba(250, 206, 182, 0.48), transparent 64%),
+    linear-gradient(168deg, var(--tw-sky-top) 0%, var(--tw-sky-mid) 52%, var(--tw-sky-bottom) 100%);
+}
+
+/* 2. Kill ALL React-Admin / MUI shell backgrounds (incl. Dark theme fallbacks!) */
+#root,
+#main-content,
+main,
+.layout,
+div[class*="RaLayout-"],
+div[class*="Layout-"],
+div[class*="contentWithSidebar"],
+div[class*="RaList-"],
+div[class*="List-main"],
+div[class*="List-content"],
+div[class*="RaSidebar-"],
+div[class*="Sidebar-"],
+.MuiGridList-root,
+.MuiGridListTile-root,
+.MuiGridListTile-tile {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--tw-ink);
+}
+
+/* 3. Top AppBar */
+header.MuiAppBar-root {
+  background: var(--tw-glass-bar) !important;
+  color: var(--tw-ink) !important;
+  backdrop-filter: blur(18px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--tw-border-soft) !important;
+  border-radius: 0 !important;
+  box-shadow: 0 4px 20px rgba(38, 56, 98, 0.06) !important;
+}
+
+header.MuiAppBar-root .MuiToolbar-root {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  padding: 0 16px !important;
+  margin: 0 !important;
+}
+
+header.MuiAppBar-root *,
+header.MuiAppBar-root svg {
+  color: var(--tw-ink) !important;
+  opacity: 1 !important;
+}
+
+header.MuiAppBar-root::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(217, 72, 88, 0.55) 26%, rgba(235, 168, 128, 0.48) 54%, rgba(92, 150, 232, 0.45) 82%, transparent 100%);
+}
+
+/* 4. Sidebar Drawer — solid crisp ivory glass & dark-indigo labels */
+.MuiDrawer-paper,
+.MuiDrawer-paperAnchorLeft,
+aside {
+  background: rgba(255, 253, 250, 0.88) !important;
+  backdrop-filter: blur(18px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
+  border: none !important;
+  border-right: 1px solid var(--tw-border-soft) !important;
+  border-radius: 0 !important;
+  box-shadow: 4px 0 22px rgba(38, 56, 98, 0.05) !important;
+}
+
+.MuiDrawer-paper a,
+.MuiDrawer-paper li,
+.MuiDrawer-paper span,
+.MuiDrawer-paper div,
+.MuiDrawer-paper p,
+.MuiDrawer-paper svg,
+.MuiDrawer-paper .MuiListItemText-primary,
+.MuiDrawer-paper .MuiTypography-root,
+.MuiMenuItem-root,
+.MuiMenuItem-root span,
+.MuiMenuItem-root svg,
+.RaMenuItemLink-root,
+.RaMenuItemLink-root span,
+.RaMenuItemLink-root svg {
+  color: #243354 !important;
+  opacity: 1 !important;
+}
+
+.MuiDrawer-paper .MuiDivider-root {
+  background-color: rgba(30, 41, 72, 0.08) !important;
+}
+
+.MuiDrawer-paper .MuiListItemIcon-root svg {
+  color: #46587c !important;
+}
+
+.MuiDrawer-paper .MuiMenuItem-root,
+.MuiDrawer-paper .RaMenuItemLink-root {
+  margin: 2px 8px !important;
+  border-radius: 10px !important;
+  font-weight: 500 !important;
+  transition: background-color 0.18s ease, color 0.18s ease !important;
+}
+
+.MuiDrawer-paper .MuiMenuItem-root:hover,
+.MuiDrawer-paper .RaMenuItemLink-root:hover {
+  background: var(--tw-hover) !important;
+}
+
+.RaMenuItemLink-active,
+.MuiMenuItem-root.Mui-selected,
+.MuiDrawer-paper a[aria-current="page"] {
+  background: var(--tw-crimson-soft) !important;
+  color: #c73547 !important;
+  font-weight: 600 !important;
+  box-shadow: inset 3px 0 0 var(--tw-crimson) !important;
+}
+
+.RaMenuItemLink-active *,
+.MuiMenuItem-root.Mui-selected *,
+.MuiDrawer-paper a[aria-current="page"] * {
+  color: #c73547 !important;
+}
+
+/* 5. List Toolbar, Search Input, Filter Button & Layout Switcher */
+#main-content .MuiToolbar-root,
+div[class*="RaListToolbar-toolbar"],
+div[class*="ListToolbar-"] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  align-items: center !important;
+  min-height: 56px !important;
+}
+
+#main-content .MuiToolbar-root form,
+#main-content .MuiToolbar-root > div,
+div[class*="RaListToolbar-"] > div,
+div[class*="RaFilterButton-"] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Reset React-Admin RaSearchInput default marginTop: 32 AND RaListToolbar-actions
+   default paddingTop: 24 so search input, filter button & layout switcher align! */
+#main-content form[class*="RaFilterForm-"],
+#main-content .filter-form {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  min-height: 44px !important;
+}
+
+#main-content div[class*="RaSearchInput-input"] {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-left: 0 !important;
+}
+
+/* REAL Navidrome v0.66.0 DOM: .filter-field & .hide-filter (not just class*=RaFilterFormInput-) */
+#main-content .filter-field,
+#main-content div[class*="RaFilterFormInput-"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  vertical-align: middle !important;
+}
+
+#main-content .filter-field .MuiFormControl-root {
+  margin: 0 !important;
+}
+
+/* Remove giant white circle pill & top:-7px offset on the ⊗ hide-filter button */
+#main-content .filter-field .hide-filter,
+#main-content button.hide-filter,
+#main-content .MuiToolbar-root button.hide-filter {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  top: 0 !important;
+  padding: 6px !important;
+  margin: 0 0 0 4px !important;
+  order: 1 !important;
+  color: var(--tw-muted) !important;
+  border-radius: 999px !important;
+}
+
+#main-content .filter-field .hide-filter:hover,
+#main-content button.hide-filter:hover {
+  background: rgba(217, 72, 88, 0.12) !important;
+  color: var(--tw-crimson) !important;
+}
+
+#main-content .filter-field .hide-filter svg,
+#main-content button.hide-filter svg {
+  color: inherit !important;
+  opacity: 0.85 !important;
+}
+
+/* Clean rounded-rect select pill & crisp floating label (e.g. ♥) */
+#main-content .filter-field .MuiInputBase-root,
+#main-content .filter-field .MuiOutlinedInput-root,
+#main-content .filter-field .MuiFilledInput-root {
+  border-radius: 12px !important;
+  min-height: 38px !important;
+  height: 38px !important;
+  background: rgba(255, 253, 250, 0.92) !important;
+  border: 1px solid rgba(30, 41, 72, 0.12) !important;
+  box-shadow: 0 4px 12px rgba(38, 56, 98, 0.06) !important;
+}
+
+#main-content .filter-field .MuiSelect-select {
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  padding-left: 14px !important;
+  padding-right: 32px !important;
+  line-height: 22px !important;
+}
+
+#main-content .filter-field label,
+#main-content .filter-field .MuiInputLabel-root {
+  color: var(--tw-muted) !important;
+  font-size: 12px !important;
+  transform: translate(12px, -8px) scale(0.85) !important;
+  background: #fffdfa !important;
+  padding: 0 5px !important;
+  border-radius: 999px !important;
+  line-height: 1.1 !important;
+  z-index: 2 !important;
+}
+
+#main-content .filter-field label svg,
+#main-content .filter-field .MuiInputLabel-root svg {
+  color: var(--tw-muted) !important;
+  width: 12px !important;
+  height: 12px !important;
+  display: block !important;
+}
+
+/* Replace the distracting ♥ icon on the starred filter with crisp "收藏" text */
+#main-content .filter-field[data-source="starred"] label,
+#main-content .filter-field[data-source="starred"] .MuiInputLabel-root {
+  color: var(--tw-muted) !important;
+  background: rgba(255, 253, 250, 0.94) !important;
+  transform: translate(12px, -8px) scale(0.88) !important;
+  font-weight: 500 !important;
+}
+
+#main-content .filter-field[data-source="starred"] label svg,
+#main-content .filter-field[data-source="starred"] .MuiInputLabel-root svg {
+  display: none !important;
+}
+
+#main-content .filter-field[data-source="starred"] label::after,
+#main-content .filter-field[data-source="starred"] .MuiInputLabel-root::after {
+  content: "收藏";
+  font-size: 12px;
+  color: var(--tw-muted);
+  line-height: 1.1;
+}
+
+#main-content div[class*="RaListToolbar-actions"],
+#main-content div[class*="RaTopToolbar-"] {
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 38px !important;
+  height: 38px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+#main-content div[class*="RaListToolbar-actions"] > *,
+#main-content div[class*="RaFilterButton-root"],
+#main-content div[class*="RaTopToolbar-"] > * {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 38px !important;
+  vertical-align: middle !important;
+  position: relative !important;
+  top: 0 !important;
+}
+
+/* Guarantee exact horizontal row & vertical center between 添加筛选 and ⋮ button */
+#main-content .MuiToolbar-root .MuiButton-root:not(.hide-filter),
+#main-content .MuiToolbar-root .MuiIconButton-root:not(.hide-filter),
+#main-content div[class*="RaFilterButton-root"] .MuiButton-root {
+  margin: 0 !important;
+  top: 0 !important;
+  transform: none !important;
+  vertical-align: middle !important;
+  flex-shrink: 0 !important;
+}
+
+/* Search Input Pill */
+#main-content .MuiInputBase-root,
+#main-content .MuiOutlinedInput-root,
+#main-content .MuiFilledInput-root {
+  background: rgba(255, 253, 250, 0.88) !important;
+  border: 1px solid rgba(30, 41, 72, 0.12) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 4px 12px rgba(38, 56, 98, 0.06) !important;
+  color: var(--tw-ink) !important;
+}
+
+#main-content .MuiFilledInput-underline::before,
+#main-content .MuiFilledInput-underline::after,
+#main-content .MuiInput-underline::before,
+#main-content .MuiInput-underline::after,
+#main-content .MuiOutlinedInput-notchedOutline {
+  display: none !important;
+  border: none !important;
+}
+
+#main-content .MuiInputBase-input,
+#main-content .MuiInputBase-input::placeholder {
+  color: var(--tw-ink) !important;
+  opacity: 0.82 !important;
+}
+
+#main-content .MuiInputAdornment-root svg {
+  color: var(--tw-muted) !important;
+  opacity: 1 !important;
+}
+
+/* Frosted pill styling — unified 38px height across Search, 添加筛选, and ⋮ action button */
+#main-content .MuiToolbar-root .MuiButton-root:not(.hide-filter),
+div[class*="RaFilterButton-root"] .MuiButton-root {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 16px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(255, 253, 250, 0.86) !important;
+  border: 1px solid rgba(30, 41, 72, 0.12) !important;
+  border-radius: 999px !important;
+  color: var(--tw-ink) !important;
+  font-size: 13px !important;
+  line-height: 1 !important;
+  box-shadow: 0 4px 12px rgba(38, 56, 98, 0.06) !important;
+  transition: background-color 0.18s ease, border-color 0.18s ease !important;
+}
+
+#main-content .MuiToolbar-root .MuiIconButton-root:not(.hide-filter) {
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(255, 253, 250, 0.86) !important;
+  border: 1px solid rgba(30, 41, 72, 0.12) !important;
+  border-radius: 999px !important;
+  color: var(--tw-ink) !important;
+  box-shadow: 0 4px 12px rgba(38, 56, 98, 0.06) !important;
+  transition: background-color 0.18s ease, border-color 0.18s ease !important;
+}
+
+#main-content div[class*="RaSearchInput-input"] .MuiInputBase-root {
+  height: 38px !important;
+  min-height: 38px !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  background: rgba(255, 253, 250, 0.86) !important;
+  border: 1px solid rgba(30, 41, 72, 0.12) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 4px 12px rgba(38, 56, 98, 0.06) !important;
+}
+
+#main-content .MuiToolbar-root .MuiButton-root:not(.hide-filter):hover,
+#main-content .MuiToolbar-root .MuiIconButton-root:not(.hide-filter):hover,
+div[class*="RaFilterButton-root"] .MuiButton-root:hover {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(217, 72, 88, 0.34) !important;
+}
+
+#main-content .MuiToolbar-root .MuiButton-root:not(.hide-filter) *,
+#main-content .MuiToolbar-root .MuiIconButton-root:not(.hide-filter) *,
+div[class*="RaFilterButton-root"] .MuiButton-root * {
+  color: var(--tw-ink) !important;
+  opacity: 1 !important;
+}
+
+/* Keep clear/search buttons inside inputs borderless */
+#main-content .MuiToolbar-root .MuiInputAdornment-root button,
+#main-content .MuiToolbar-root .MuiInputAdornment-root .MuiIconButton-root {
+  width: auto !important;
+  height: auto !important;
+  min-width: auto !important;
+  min-height: auto !important;
+  padding: 4px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* 6. Main Glass Card Container */
+#main-content > div > .MuiPaper-root,
+#main-content .MuiCard-root,
+#main-content .MuiPaper-elevation1 {
+  background: var(--tw-glass) !important;
+  color: var(--tw-ink) !important;
+  border: 1px solid var(--tw-border) !important;
+  border-radius: 20px !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--tw-shadow) !important;
+}
+
+#main-content .MuiPaper-root.MuiToolbar-root {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* 7. Album Grid & Detail Covers (zero rounded-corner boxes/shards around circular vinyl discs!) */
+.MuiGridListTile-tile,
+div[class*="NDAlbumGridView-albumContainer"],
+a[class*="NDAlbumGridView-link"],
+div[class*="coverContainer"] {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+/* Ensure cover image/wrapper inside album grid, album detail, playlist detail & artist detail
+   never clips drop-shadows or draws a rounded-square box around vinyl placeholders */
+.MuiGridListTile-tile img,
+img[class*="NDAlbumDetails-cover"],
+img[class*="NDPlaylistDetails-cover"],
+img[class*="NDDesktopArtistDetails-cover"],
+img[class*="NDMobileArtistDetails-cover"] {
+  display: block;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  filter: drop-shadow(0 8px 16px rgba(38, 56, 98, 0.16));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease !important;
+}
+
+.MuiGridListTile-root:hover .MuiGridListTile-tile img,
+.MuiGridListTile-tile a:hover img {
+  transform: translateY(-3px);
+  outline: none !important;
+  filter: drop-shadow(0 14px 24px rgba(38, 56, 98, 0.24));
+}
+
+/* Remove Navidrome tile hover box-shadow (would draw a square box around discs) */
+.MuiGridListTile-tile:hover {
+  box-shadow: none !important;
+}
+
+/* Hover bar over album art — no mismatched rounded bottom slab! */
+.MuiGridListTileBar-root,
+div[class*="NDAlbumGridView-tileBar"] {
+  background: linear-gradient(to top, rgba(16, 24, 48, 0.58) 0%, rgba(16, 24, 48, 0.18) 55%, transparent 100%) !important;
+  border-radius: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.MuiGridListTileBar-root svg,
+.MuiGridListTileBar-root button,
+.MuiGridListTileBar-root .MuiIconButton-root {
+  color: #fff !important;
+  opacity: 1 !important;
+}
+
+/* Album Title & Artist — force deep indigo title & readable muted subtitle! */
+#main-content a {
+  color: var(--tw-ink) !important;
+  text-decoration: none !important;
+}
+
+.MuiGridListTile-root [class*="NDAlbumGridView-albumName"],
+.MuiGridListTile-root [class*="albumName"] {
+  color: var(--tw-ink) !important;
+  font-weight: 600 !important;
+}
+
+.MuiGridListTile-root [class*="NDAlbumGridView-albumSubtitle"],
+.MuiGridListTile-root [class*="NDAlbumGridView-albumSubtitle"] a,
+.MuiGridListTile-root [class*="NDAlbumGridView-albumArtistName"],
+.MuiGridListTile-root [class*="NDAlbumGridView-albumVersion"],
+.MuiGridListTile-root [class*="albumSubtitle"],
+.MuiGridListTile-root [class*="albumSubtitle"] a,
+.MuiGridListTile-root [class*="albumArtistName"],
+.MuiTypography-colorTextSecondary {
+  color: var(--tw-muted) !important;
+}
+
+/* 8. Tables & Song Lists */
+.MuiTable-root,
+.MuiTableContainer-root {
+  background: transparent !important;
+}
+
+.MuiTableCell-root {
+  border-bottom: 1px solid rgba(30, 41, 72, 0.065) !important;
+  color: var(--tw-ink) !important;
+}
+
+.MuiTableCell-head,
+.MuiTableSortLabel-root,
+.MuiTableSortLabel-root.MuiTableSortLabel-active {
+  color: var(--tw-muted) !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+}
+
+.MuiTableRow-root.MuiTableRow-hover:hover {
+  background: rgba(217, 72, 88, 0.065) !important;
+}
+
+/* 9. Primary Buttons & Pagination */
+.MuiButton-containedPrimary,
+button.MuiButton-containedPrimary {
+  background: linear-gradient(135deg, #e85a68 0%, #c94158 100%) !important;
+  color: #fff !important;
+  border: none !important;
+  border-radius: 999px !important;
+  box-shadow: 0 8px 20px rgba(217, 72, 88, 0.28) !important;
+}
+
+.MuiButton-containedPrimary * {
+  color: #fff !important;
+}
+
+.MuiTablePagination-root,
+.MuiTablePagination-root *,
+.MuiTablePagination-root svg {
+  color: var(--tw-ink) !important;
+}
+
+/* 10. Menus, Popovers & Dialogs */
+.MuiMenu-paper,
+.MuiPopover-paper,
+.MuiDialog-paper {
+  background: var(--tw-glass-strong) !important;
+  color: var(--tw-ink) !important;
+  border: 1px solid var(--tw-border) !important;
+  border-radius: 16px !important;
+  backdrop-filter: blur(20px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
+  box-shadow: 0 18px 46px rgba(24, 38, 72, 0.18) !important;
+}
+
+.MuiMenu-paper *,
+.MuiPopover-paper *,
+.MuiDialog-paper * {
+  color: var(--tw-ink) !important;
+}
+
+/* 11. Login Page Card (over hero.jpg) */
+[class*="Login-main"]::before,
+.RaLogin-main::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(220, 234, 252, 0.14) 0%, rgba(28, 36, 68, 0.26) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+[class*="Login-card"],
+.RaLogin-card {
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 253, 250, 0.88) !important;
+  color: var(--tw-ink) !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  border-radius: 22px !important;
+  backdrop-filter: blur(22px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(155%) !important;
+  box-shadow: 0 24px 60px rgba(24, 38, 72, 0.24) !important;
+}
+
+/* 12. Bottom Audio Player */
+.react-jinke-music-player-main .music-player-panel,
+.react-jinke-music-player-main.light-theme .music-player-panel {
+  background: rgba(255, 253, 250, 0.92) !important;
+  color: var(--tw-ink) !important;
+  backdrop-filter: blur(22px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(155%) !important;
+  border-top: 1px solid var(--tw-border-soft) !important;
+  box-shadow: 0 -10px 32px rgba(38, 56, 98, 0.09) !important;
+}
+
+/* Restore native circular shape so the player vinyl disc has no rounded-square corners */
+.react-jinke-music-player-main .music-player-panel .panel-content .img-content,
+.react-jinke-music-player-main.light-theme .music-player-panel .img-content {
+  border-radius: 50% !important;
+  box-shadow: 0 6px 16px rgba(38, 56, 98, 0.18) !important;
+}
+
+.react-jinke-music-player-main .music-player-panel .audio-title,
+.react-jinke-music-player-main .music-player-panel .current-time,
+.react-jinke-music-player-main .music-player-panel .duration,
+.react-jinke-music-player-main .music-player-panel svg,
+.react-jinke-music-player-main.light-theme svg {
+  color: var(--tw-ink) !important;
+}
+
+.react-jinke-music-player-main.light-theme svg:hover,
+.react-jinke-music-player-main.light-theme svg:active {
+  color: var(--tw-crimson) !important;
+}
+
+.react-jinke-music-player-main .music-player-panel .rc-slider-rail,
+.react-jinke-music-player-main.light-theme .rc-slider-rail {
+  background-color: rgba(30, 41, 72, 0.12) !important;
+}
+
+/* Distinct subtle tint for buffer load bar vs active playback progress */
+.react-jinke-music-player-main .music-player-panel .progress-load-bar,
+.react-jinke-music-player-main.light-theme .music-player-panel .progress-load-bar {
+  background: rgba(217, 72, 88, 0.16) !important;
+}
+
+.react-jinke-music-player-main .music-player-panel .rc-slider-track,
+.react-jinke-music-player-main .music-player-controller,
+.react-jinke-music-player-main.light-theme .music-player-controller {
+  background: linear-gradient(90deg, #e85a68 0%, #f09e86 100%) !important;
+}
+
+.react-jinke-music-player-main .rc-slider-handle {
+  border-color: var(--tw-crimson) !important;
+  background-color: #fff !important;
+  box-shadow: 0 0 10px var(--tw-crimson-glow) !important;
+}
+
+.react-jinke-music-player-main.light-theme .audio-lists-btn {
+  background-color: rgba(30, 41, 72, 0.08) !important;
+  color: var(--tw-ink) !important;
+}
+
+.react-jinke-music-player-main.light-theme .play-mode-title {
+  background-color: var(--tw-glass-strong) !important;
+  color: var(--tw-crimson) !important;
+}
+
+/* Playlist Drawer — match Navidrome's .react-jinke-music-player-main.light-theme specificity! */
+.react-jinke-music-player-main .audio-lists-panel,
+.react-jinke-music-player-main.light-theme .audio-lists-panel {
+  background: var(--tw-glass-strong) !important;
+  color: var(--tw-ink) !important;
+  border: 1px solid var(--tw-border-soft) !important;
+  border-radius: 18px 18px 0 0 !important;
+  box-shadow: 0 -12px 36px rgba(38, 56, 98, 0.14) !important;
+}
+
+.react-jinke-music-player-main .audio-lists-panel .audio-lists-panel-header,
+.react-jinke-music-player-main.light-theme .audio-lists-panel-header {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(30, 41, 72, 0.08) !important;
+  color: var(--tw-ink) !important;
+}
+
+.react-jinke-music-player-main.light-theme .audio-lists-panel-header-line {
+  background-color: rgba(30, 41, 72, 0.12) !important;
+}
+
+.react-jinke-music-player-main .audio-lists-panel .audio-item,
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item,
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item:nth-child(odd) {
+  background-color: transparent !important;
+  border-bottom: 1px solid rgba(30, 41, 72, 0.05) !important;
+  color: var(--tw-ink) !important;
+}
+
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item:hover {
+  background-color: var(--tw-hover) !important;
+}
+
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item .player-singer,
+.react-jinke-music-player-main.light-theme .audio-item .player-singer {
+  color: var(--tw-muted) !important;
+}
+
+.react-jinke-music-player-main .audio-lists-panel .audio-item.playing,
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item.playing {
+  background-color: var(--tw-crimson-soft) !important;
+  color: var(--tw-crimson) !important;
+}
+
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item.playing svg,
+.react-jinke-music-player-main.light-theme .audio-lists-panel .audio-item.playing .player-singer,
+.react-jinke-music-player-main.light-theme .audio-item.playing .player-singer {
+  color: var(--tw-crimson) !important;
+}
+
+.react-jinke-music-player-main.light-theme .rc-switch-checked {
+  background-color: var(--tw-crimson) !important;
+  border-color: var(--tw-crimson) !important;
+}
+
+/* Scrollbar & Mobile highlight */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(30, 41, 72, 0.16);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(217, 72, 88, 0.45);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* v15: Bulletproof alignment for 添加筛选 + ⋮ regardless of MUI hashed class names */
+#main-content .MuiToolbar-root:has(.add-filter) {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+
+#main-content .MuiToolbar-root div:has(> div > .add-filter) {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: 38px !important;
+}
+
+#main-content .MuiToolbar-root div:has(> .add-filter) {
+  display: inline-flex !important;
+  align-items: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 38px !important;
+  min-height: 38px !important;
+}
+
+#main-content button.add-filter,
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ button,
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ div,
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ div > button,
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ span,
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ span > button {
+  margin: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  transform: none !important;
+  position: relative !important;
+  vertical-align: middle !important;
+  align-self: center !important;
+}
+
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ div,
+#main-content .MuiToolbar-root div:has(> .add-filter) ~ span {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  height: 38px !important;
+}
+
+/* v16: Lock left search form onto the exact same 38px center line */
+#main-content .MuiToolbar-root > form {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: 38px !important;
+  align-self: center !important;
+}
+
+#main-content .MuiToolbar-root > form > div {
+  margin: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  min-height: 38px !important;
+}
+
+#main-content .MuiToolbar-root > form .MuiInputBase-root {
+  margin: 0 !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  box-sizing: border-box !important;
+  top: 0 !important;
+  transform: none !important;
+}

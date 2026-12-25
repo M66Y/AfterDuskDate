@@ -1,0 +1,19 @@
+[Unit]
+Description=Navidrome Music Server
+After=network.target
+
+[Service]
+Type=simple
+User=navidrome
+Group=navidrome
+WorkingDirectory=/var/lib/navidrome
+ExecStart=/opt/navidrome/navidrome --configfile /etc/navidrome/navidrome.toml
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/navidrome
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
