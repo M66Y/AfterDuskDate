@@ -69,7 +69,7 @@ const ogImage = /^https?:\/\//.test(image)
     </script>
     <slot />
     <div class="bgm-player" id="bgm-player" transition:persist="bgm-player">
-      <audio id="bgm-audio" src="/audio/katawaredoki.m4a?v=20261225-1" preload="none"></audio>
+      <audio id="bgm-audio" src="/audio/katawaredoki.m4a?v=20261225-1" preload="none" playsinline></audio>
       <button
         id="bgm-toggle"
         class="bgm-toggle"
@@ -83,7 +83,7 @@ const ogImage = /^https?:\/\//.test(image)
         <span class="bgm-bars" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
     </div>
-    <script is:inline src="/site.js?v=20261226-2"></script>
+    <script is:inline src="/site.js?v=20261226-3"></script>
     <script is:inline src="/sky-canvas.js?v=20261225-2"></script>
   </body>
 </html>

@@ -1754,16 +1754,23 @@
       };
 
       let armed = false;
+      let trying = false;
       const disarm = () => {
         if (!armed) return;
         armed = false;
-        document.removeEventListener('pointerdown', resumeOnInteract, true);
+        document.removeEventListener('click', resumeOnInteract, true);
+        document.removeEventListener('touchend', resumeOnInteract, true);
         document.removeEventListener('keydown', resumeOnInteract, true);
       };
       const startWithFade = () => {
         if (audio.ended) audio.currentTime = 0;
-        audio.volume = 0.02;
-        return audio.play().then(() => {
+        audio.volume = 0.08;
+        const p = audio.play();
+        if (!p || typeof p.then !== 'function') {
+          fadeIn();
+          return Promise.resolve();
+        }
+        return p.then(() => {
           fadeIn();
         });
       };
@@ -1778,14 +1785,25 @@
         if (e.target?.closest?.('a[target="_blank"], a[href^="https://music."], a[href^="http://music."]')) {
           return;
         }
-        disarm();
-        if (isStoppedThisSession() || !audio.paused) return;
-        startWithFade().catch(() => { });
+        if (isStoppedThisSession() || !audio.paused || trying) return;
+        trying = true;
+        startWithFade()
+          .then(() => {
+            disarm();
+          })
+          .catch(() => {
+            // Stay armed on mobile if a scroll/touchend was rejected as non-activation
+            audio.volume = TARGET_VOL;
+          })
+          .finally(() => {
+            trying = false;
+          });
       };
       const arm = () => {
         if (armed || isStoppedThisSession() || isUtilityPage()) return;
         armed = true;
-        document.addEventListener('pointerdown', resumeOnInteract, true);
+        document.addEventListener('click', resumeOnInteract, true);
+        document.addEventListener('touchend', resumeOnInteract, true);
         document.addEventListener('keydown', resumeOnInteract, true);
       };
 
