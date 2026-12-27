@@ -1721,6 +1721,7 @@
     let currentDay = '';
     let latestDigest = null;
     let activeSec = 'all';
+    let wasRefreshing = false;
     let pollTimer = 0;
     pageCleanup.push(() => { if (pollTimer) clearTimeout(pollTimer); });
 
@@ -1886,6 +1887,7 @@
       renderSections();
 
       if (data.refreshing) {
+        wasRefreshing = true;
         if (triggerBtn) triggerBtn.disabled = true;
         setStatus(statusMsg, '正在后台抓取信源并调用 DeepSeek 总结（约需 20~40 秒）……', 'ok');
         clearTimeout(pollTimer);
@@ -1896,7 +1898,16 @@
       } else {
         if (triggerBtn) triggerBtn.disabled = false;
         if (data.last_error) {
+          wasRefreshing = false;
           setStatus(statusMsg, `最近一次刷新出现异常（${data.last_error}），请查看 journalctl 日志。`, 'error');
+        } else if (wasRefreshing) {
+          wasRefreshing = false;
+          const tStr = latestDigest?.generated_at || '--';
+          const cnt = latestDigest?.item_count ?? 0;
+          const mStr = latestDigest?.mail_sent ? '已推送至 QQ 邮箱' : '仅更新网页归档';
+          setStatus(statusMsg, `✓ 今日简报已生成完成（${tStr} · 共 ${cnt} 条 · ${mStr}）`, 'ok');
+        } else {
+          setStatus(statusMsg, '', '');
         }
       }
     };
@@ -2012,6 +2023,7 @@
           });
           const data = await resp.json().catch(() => ({}));
           if (resp.status === 202 && data?.ok) {
+            wasRefreshing = true;
             clearTimeout(pollTimer);
             pollTimer = setTimeout(() => loadNews(tok, '', true), 4000);
           } else if (resp.status === 429) {
