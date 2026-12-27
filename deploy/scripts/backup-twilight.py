@@ -15,6 +15,7 @@ DEFAULT_DEST = "/var/backups/twilight"
 DEFAULT_KEEP = 4
 DEFAULT_DBS = [
     ("/var/lib/twilight/comments.db", "comments.db"),
+    ("/var/lib/twilight/news.db", "news.db"),
     ("/var/lib/navidrome/navidrome.db", "navidrome.db"),
 ]
 DEFAULT_FILES = [

@@ -919,12 +919,15 @@
     // Privacy-safe page hit tracking for public pages (skips /stats, /owner and 404)
     trackPageHit();
 
-    // Public Observatory (/stats/) and Private Owner Console (/owner/)
+    // Public Observatory (/stats/), Private Owner Console (/owner/), Private Briefing (/news/)
     if ($('#stats-root')) {
       initStatsPage();
     }
     if ($('#owner-root')) {
       initOwnerPage();
+    }
+    if ($('#news-root')) {
+      initNewsPage();
     }
   }
 
@@ -1691,6 +1694,350 @@
     }
   }
 
+  function initNewsPage() {
+    const TOKEN_KEY = 'twilight-stats-token';
+    const gate = $('#news-gate');
+    const app = $('#news-app');
+    const loginForm = $('#news-login-form');
+    const tokenInput = $('#news-token-input');
+    const loginBtn = $('#news-login-btn');
+    const authStatus = $('#news-auth-status');
+    const statusMsg = $('#news-status-msg');
+    const dateSelect = $('#news-date-select');
+    const prevBtn = $('#news-prev-btn');
+    const nextBtn = $('#news-next-btn');
+    const triggerBtn = $('#news-trigger-btn');
+    const lockBtn = $('#news-lock-btn');
+    const secButtons = [...$$('[data-news-sec]')];
+
+    const SEC_DEFS = [
+      { key: 'ai', label: '人工智能', tag: 'AI' },
+      { key: 'tech', label: '计算机技术', tag: 'TECH' },
+      { key: 'games', label: '游戏官方动态', tag: 'GAMES' },
+      { key: 'world', label: '国际新闻', tag: 'WORLD' },
+    ];
+
+    let datesList = [];
+    let currentDay = '';
+    let latestDigest = null;
+    let activeSec = 'all';
+    let pollTimer = 0;
+    pageCleanup.push(() => { if (pollTimer) clearTimeout(pollTimer); });
+
+    const setText = (sel, text) => {
+      const el = $(sel);
+      if (el) el.textContent = String(text);
+    };
+    const setStatus = (el, msg, kind = '') => {
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.toggle('is-error', kind === 'error');
+      el.classList.toggle('is-ok', kind === 'ok');
+    };
+    const getToken = () => {
+      try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+    };
+    const setToken = (tok) => {
+      try {
+        if (tok) sessionStorage.setItem(TOKEN_KEY, tok);
+        else sessionStorage.removeItem(TOKEN_KEY);
+      } catch { }
+    };
+
+    const renderSections = () => {
+      const container = $('#news-sections');
+      if (!container) return;
+      if (!latestDigest) {
+        const box = document.createElement('div');
+        box.className = 'stats-card stats-empty';
+        box.textContent = '暂无已生成的简报。在 RK3566 配置好 DEEPSEEK_API_KEY 后，点上方「立即生成今日简报」或等待 12:30 自动推送。';
+        container.replaceChildren(box);
+        return;
+      }
+
+      const secs = latestDigest.sections || {};
+      const cards = [];
+      for (const def of SEC_DEFS) {
+        if (activeSec !== 'all' && activeSec !== def.key) continue;
+        const items = Array.isArray(secs[def.key]) ? secs[def.key] : [];
+        if (!items.length) continue;
+
+        const card = document.createElement('section');
+        card.className = 'stats-card news-sec-card';
+        const head = document.createElement('div');
+        head.className = 'news-sec-head';
+        const left = document.createElement('div');
+        const kicker = document.createElement('span');
+        kicker.className = 'stats-kicker';
+        kicker.textContent = def.tag;
+        const h2 = document.createElement('h2');
+        h2.textContent = def.label;
+        left.append(kicker, h2);
+        const count = document.createElement('span');
+        count.className = 'stats-sub-badge';
+        count.textContent = `${items.length} 条`;
+        head.append(left, count);
+
+        const ul = document.createElement('ul');
+        ul.className = 'news-item-list';
+        items.forEach((it) => {
+          const li = document.createElement('li');
+          li.className = 'news-item';
+          const src = document.createElement('span');
+          src.className = 'news-item-source';
+          src.textContent = it.source || def.label;
+          const p1 = document.createElement('p');
+          p1.className = 'news-item-conclusion';
+          p1.textContent = it.one_liner || it.title || '';
+          const p2 = document.createElement('p');
+          p2.className = 'news-item-details';
+          p2.textContent = it.details || '';
+          li.append(src, p1, p2);
+          if (it.url && /^https?:\/\//i.test(it.url)) {
+            const a = document.createElement('a');
+            a.className = 'news-item-link';
+            a.href = it.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.textContent = `查看原文：${it.title || '原文链接'} ↗`;
+            li.append(a);
+          }
+          ul.append(li);
+        });
+
+        card.append(head, ul);
+        cards.push(card);
+      }
+
+      if (!cards.length) {
+        const box = document.createElement('div');
+        box.className = 'stats-card stats-empty';
+        box.textContent = activeSec === 'all' ? '当日暂无筛选后的高价值新闻。' : '该板块当日暂无重要更新。';
+        container.replaceChildren(box);
+      } else {
+        container.replaceChildren(...cards);
+      }
+    };
+
+    const syncDateControls = () => {
+      if (!dateSelect) return;
+      if (!datesList.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '暂无历史简报';
+        dateSelect.replaceChildren(opt);
+        if (prevBtn) prevBtn.disabled = true;
+        if (nextBtn) nextBtn.disabled = true;
+        return;
+      }
+      dateSelect.replaceChildren(...datesList.map((d) => {
+        const opt = document.createElement('option');
+        opt.value = d.day;
+        opt.textContent = `${d.day}（${d.item_count} 条）`;
+        opt.selected = d.day === currentDay;
+        return opt;
+      }));
+      const idx = datesList.findIndex((d) => d.day === currentDay);
+      // datesList is newest-first: idx+1 is older (前一天), idx-1 is newer (后一天)
+      if (prevBtn) prevBtn.disabled = idx < 0 || idx >= datesList.length - 1;
+      if (nextBtn) nextBtn.disabled = idx <= 0;
+    };
+
+    const renderNews = (data) => {
+      if (gate) gate.hidden = true;
+      if (app) app.hidden = false;
+
+      datesList = Array.isArray(data.dates) ? data.dates : [];
+      latestDigest = data.digest || null;
+      currentDay = latestDigest?.day || datesList[0]?.day || '';
+      syncDateControls();
+
+      if (latestDigest) {
+        setText('#news-day-kicker', `BRIEFING · ${latestDigest.day}`);
+        setText('#news-count-badge', `${latestDigest.item_count || 0} 条精选`);
+        setText('#news-mail-badge', latestDigest.mail_sent ? 'QQ 邮件：已推送' : 'QQ 邮件：未推送');
+        setText('#news-model-badge', `模型：${latestDigest.model || '--'}`);
+        setText('#news-headline-note', latestDigest.headline_note || '今日去噪简报');
+        setText('#news-gen-time', `生成时间：${latestDigest.generated_at || '--'}`);
+        const ss = latestDigest.source_stats || {};
+        const okCount = Array.isArray(ss.ok) ? ss.ok.length : 0;
+        const failNames = Array.isArray(ss.failed) ? ss.failed.map((f) => f.source).join('、') : '';
+        const usage = ss.usage || {};
+        const tokText = usage.prompt_tokens ? ` · Token: ${usage.prompt_tokens} in / ${usage.completion_tokens} out` : '';
+        setText(
+          '#news-source-summary',
+          `成功拉取 ${okCount} 个信源${failNames ? `（超时/跳过：${failNames}）` : ''}${tokText}`
+        );
+      } else {
+        setText('#news-day-kicker', 'BRIEFING · 等待首次生成');
+        setText('#news-count-badge', '0 条');
+        setText('#news-mail-badge', 'QQ 邮件：待发送');
+        setText('#news-model-badge', '模型：DeepSeek');
+        setText('#news-headline-note', '当前尚无历史简报，完成配置后点「立即生成今日简报」即可体验。');
+        setText('#news-gen-time', '生成时间：--');
+        setText('#news-source-summary', '');
+      }
+
+      setText(
+        '#news-config-hint',
+        `DeepSeek：${data.deepseek_configured ? '已配置' : '未配置'} · QQ 邮箱：${data.qq_mail_configured ? '已配置' : '未配置'}`
+      );
+
+      renderSections();
+
+      if (data.refreshing) {
+        if (triggerBtn) triggerBtn.disabled = true;
+        setStatus(statusMsg, '正在后台抓取信源并调用 DeepSeek 总结（约需 20~40 秒）……', 'ok');
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(() => {
+          const tok = getToken();
+          if (tok) loadNews(tok, currentDay, true);
+        }, 4000);
+      } else {
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (data.last_error) {
+          setStatus(statusMsg, `最近一次刷新出现异常（${data.last_error}），请查看 journalctl 日志。`, 'error');
+        }
+      }
+    };
+
+    const lockNews = (msg = '已锁定并清除当前标签页口令。') => {
+      clearTimeout(pollTimer);
+      setToken('');
+      latestDigest = null;
+      if (app) app.hidden = true;
+      if (gate) gate.hidden = false;
+      setStatus(authStatus, msg, '');
+    };
+
+    const loadNews = async (token, reqDate = '', silentFail = false) => {
+      const cleaned = String(token || '').trim();
+      if (!cleaned) {
+        if (!silentFail) setStatus(authStatus, '请输入站长口令。', 'error');
+        return false;
+      }
+      if (loginBtn) loginBtn.disabled = true;
+      try {
+        const qs = reqDate ? `?date=${encodeURIComponent(reqDate)}` : '';
+        const resp = await fetchWithTimeout(`/api/news${qs}`, {
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${cleaned}` },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data?.ok) {
+          setToken(cleaned);
+          if (tokenInput) tokenInput.value = '';
+          setStatus(authStatus, '', '');
+          renderNews(data);
+          return true;
+        }
+        if (resp.status === 503) {
+          setStatus(authStatus, '服务端尚未配置 TWILIGHT_ADMIN_TOKEN。', 'error');
+        } else if (resp.status === 429) {
+          setStatus(authStatus, `口令输错次数过多，已锁定 ${data.wait || 300} 秒。`, 'error');
+        } else if (resp.status === 401) {
+          setToken('');
+          if (app) app.hidden = true;
+          if (gate) gate.hidden = false;
+          if (!silentFail) setStatus(authStatus, '口令不正确，请重试。', 'error');
+        } else {
+          setStatus(authStatus, `简报接口异常（HTTP ${resp.status}）。`, 'error');
+        }
+      } catch {
+        if (!silentFail) setStatus(authStatus, '无法连接到 RK3566 简报接口。', 'error');
+      } finally {
+        if (loginBtn) loginBtn.disabled = false;
+      }
+      return false;
+    };
+
+    if (loginForm) {
+      on(loginForm, 'submit', (e) => {
+        e.preventDefault();
+        loadNews(tokenInput?.value || '', '', false);
+      });
+    }
+    if (lockBtn) on(lockBtn, 'click', () => lockNews());
+    if (dateSelect) {
+      on(dateSelect, 'change', () => {
+        const tok = getToken();
+        if (tok && dateSelect.value) loadNews(tok, dateSelect.value, false);
+      });
+    }
+    if (prevBtn) {
+      on(prevBtn, 'click', () => {
+        const idx = datesList.findIndex((d) => d.day === currentDay);
+        const tok = getToken();
+        if (tok && idx >= 0 && idx < datesList.length - 1) {
+          loadNews(tok, datesList[idx + 1].day, false);
+        }
+      });
+    }
+    if (nextBtn) {
+      on(nextBtn, 'click', () => {
+        const idx = datesList.findIndex((d) => d.day === currentDay);
+        const tok = getToken();
+        if (tok && idx > 0) {
+          loadNews(tok, datesList[idx - 1].day, false);
+        }
+      });
+    }
+    secButtons.forEach((btn) => {
+      on(btn, 'click', () => {
+        activeSec = btn.dataset.newsSec || 'all';
+        secButtons.forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        renderSections();
+      });
+    });
+
+    if (triggerBtn) {
+      on(triggerBtn, 'click', async () => {
+        const tok = getToken();
+        if (!tok) return;
+        const sendMail = window.confirm('是否同时把本次新生成的简报推送到你的 QQ 邮箱？\n\n点「确定」= 生成并发送邮件\n点「取消」= 仅刷新网页归档（不发邮件）');
+        triggerBtn.disabled = true;
+        setStatus(statusMsg, '已提交后台生成任务，正在拉取最新信源……', 'ok');
+        try {
+          const resp = await fetchWithTimeout('/api/news/refresh', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${tok}`,
+            },
+            body: JSON.stringify({ send_mail: sendMail }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.status === 202 && data?.ok) {
+            clearTimeout(pollTimer);
+            pollTimer = setTimeout(() => loadNews(tok, '', true), 4000);
+          } else if (resp.status === 429) {
+            triggerBtn.disabled = false;
+            setStatus(statusMsg, `手动刷新冷却中，请 ${data.wait || 120} 秒后再试。`, 'error');
+          } else if (resp.status === 409) {
+            setStatus(statusMsg, '后台已在生成中，请稍候自动刷新……', 'ok');
+            clearTimeout(pollTimer);
+            pollTimer = setTimeout(() => loadNews(tok, '', true), 4000);
+          } else {
+            triggerBtn.disabled = false;
+            setStatus(statusMsg, `触发失败（HTTP ${resp.status}）。`, 'error');
+          }
+        } catch {
+          triggerBtn.disabled = false;
+          setStatus(statusMsg, '请求失败，请检查网络连接。', 'error');
+        }
+      });
+    }
+
+    const saved = getToken();
+    if (saved) {
+      loadNews(saved, '', true);
+    }
+  }
+
   // Persistent background music (かたわれ時 / 黄昏之时) — plays once per session with gentle fade-in
   function initBgm() {
     const audio = $('#bgm-audio');
@@ -1701,7 +2048,7 @@
     const TARGET_VOL = 0.36;
     const isUtilityPage = () => {
       const p = location.pathname.replace(/\/$/, '') || '/';
-      return p === '/owner' || p === '/stats';
+      return p === '/owner' || p === '/stats' || p === '/news';
     };
     const getSessionState = () => {
       try { return sessionStorage.getItem(SESSION_KEY) || ''; } catch { return ''; }

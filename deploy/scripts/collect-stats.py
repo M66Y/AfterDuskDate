@@ -573,6 +573,7 @@ def collect_system():
         "cloudflared",
         "twilight-backup.timer",
         "twilight-stats.timer",
+        "twilight-news.timer",
     ):
         try:
             res = subprocess.run(

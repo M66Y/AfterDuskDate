@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Twilight Daily News Briefing at 12:30 CST
+
+[Timer]
+OnCalendar=*-*-* 12:30:00
+RandomizedDelaySec=45
+Persistent=true
+
+[Install]
+WantedBy=timers.target

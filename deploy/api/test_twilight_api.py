@@ -733,6 +733,142 @@ class TwilightApiTests(unittest.TestCase):
         )
         self.assertEqual(d404, 404)
 
+    def test_fetch_news_parsing_dedup_sanitization_and_api_news(self):
+        script_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "scripts", "fetch-news.py")
+        )
+        spec = importlib.util.spec_from_file_location("fetch_news", script_path)
+        fn = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fn)
+
+        news_db = os.path.join(self.tmpdir.name, "news.db")
+        fn.NEWS_DB = news_db
+        fn.init_db()
+
+        # 1. RSS & Atom parsing
+        rss_xml = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+        <item><title>DeepSeek 发布新一代开源推理模型</title><link>https://example.com/ai-1</link>
+        <description><![CDATA[<p>核心基准测试提升 18%，MIT 协议开源。</p>]]></description></item>
+        <item><title>震惊！看完哭了的标题党文章</title><link>https://example.com/clickbait</link>
+        <description>垃圾内容</description></item>
+        </channel></rss>"""
+        parsed_rss = fn.parse_rss_xml(rss_xml, "ai", "测试源")
+        self.assertEqual(len(parsed_rss), 2)
+
+        # 2. Endfield RSC HTML parsing
+        ef_html = r'<script>self.__next_f.push([1,"{\"bulletins\":[{\"cid\":\"5979\",\"title\":\"「测试版本」更新维护公告\",\"displayTime\":1798000000,\"brief\":\"维护补偿说明\"}]}"])</script>'
+        parsed_ef = fn.parse_endfield_html(ef_html)
+        self.assertEqual(len(parsed_ef), 1)
+        self.assertEqual(parsed_ef[0]["url"], "https://endfield.hypergryph.com/news/5979")
+
+        # 3. Filter & dedup drops clickbait and near-duplicate titles
+        now_ts = 1798100000.0
+        parsed_rss[0]["ts"] = now_ts
+        raw_items = parsed_rss + parsed_ef + [
+            {"sector": "ai", "source": "测试源2", "title": "DeepSeek 发布新一代开源推理模型!", "snippet": "重复", "url": "https://example.com/ai-dup", "ts": now_ts - 60},
+            {"sector": "games", "source": "绝区零", "title": "同人壁纸二创征集活动", "snippet": "二创", "url": "https://example.com/zzz-fan", "ts": now_ts},
+        ]
+        filtered = fn.filter_and_dedup(raw_items, set(), now_ts)
+        self.assertEqual(len(filtered["ai"]), 1)
+        self.assertEqual(len(filtered["games"]), 1)
+
+        # 4. Sanitizer drops fabricated LLM URLs
+        llm_mock = {
+            "headline_note": "今日重点关注开源模型与终末地更新。",
+            "sections": {
+                "ai": [
+                    {"title": "DeepSeek 新模型", "one_liner": "DeepSeek 开源新推理模型。", "details": "基准提升 18%，采用 MIT 开源协议。", "source": "测试源", "url": "https://example.com/ai-1"},
+                    {"title": "编造新闻", "one_liner": "假新闻", "details": "编造链接", "source": "假源", "url": "https://evil.fake/hallucinated"},
+                ],
+                "games": [
+                    {"title": "终末地更新", "one_liner": "终末地发布版本维护公告。", "details": "含停服维护时间与补偿说明。", "source": "明日方舟：终末地", "url": "https://endfield.hypergryph.com/news/5979"},
+                ],
+                "tech": [],
+                "world": [],
+            },
+        }
+        clean = fn.sanitize_digest_payload(llm_mock, filtered)
+        self.assertEqual(clean["item_count"], 2)
+        self.assertEqual(len(clean["sections"]["ai"]), 1)
+
+        # 5. HTML email render & DB save
+        email_html = fn.render_email_html("2026-12-27", clean, "2026.12.27 12:30")
+        self.assertIn("https://afterdusk.date/news/", email_html)
+        self.assertIn("DeepSeek 开源新推理模型", email_html)
+        fn.save_digest("2026-12-27", "2026.12.27 12:30", "deepseek-chat", clean, {"ok": []}, 1)
+
+        # 6. Verify /api/news auth, date validation, and data response
+        self.api.ADMIN_TOKEN = "news-unit-token-777"
+        self.api.NEWS_DB_PATH = news_db
+
+        c401, _, _ = self.req("GET", "/api/news")
+        self.assertEqual(c401, 401)
+
+        c400, _, d400 = self.req(
+            "GET",
+            "/api/news?date=bad-date",
+            headers={"Authorization": "Bearer news-unit-token-777"},
+        )
+        self.assertEqual(c400, 400)
+        self.assertEqual(d400["error"], "invalid_date")
+
+        c200, _, news_data = self.req(
+            "GET",
+            "/api/news",
+            headers={"Authorization": "Bearer news-unit-token-777"},
+        )
+        self.assertEqual(c200, 200)
+        self.assertTrue(news_data["ok"])
+        self.assertEqual(news_data["dates"][0]["day"], "2026-12-27")
+        self.assertEqual(news_data["digest"]["item_count"], 2)
+        self.assertTrue(news_data["digest"]["mail_sent"])
+
+        # POST /api/news/refresh origin & auth checks
+        r403, _, _ = self.req(
+            "POST",
+            "/api/news/refresh",
+            {"send_mail": False},
+            {"Origin": "https://evil.example", "Authorization": "Bearer news-unit-token-777"},
+        )
+        self.assertEqual(r403, 403)
+        r401, _, _ = self.req("POST", "/api/news/refresh", {"send_mail": False})
+        self.assertEqual(r401, 401)
+
+        # 7. Verify Cloudflare Worker relay fallback when direct fetch fails
+        from http.server import BaseHTTPRequestHandler
+
+        relay_seen = {"token": "", "url": ""}
+
+        class MockRelay(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_GET(self):
+                relay_seen["token"] = self.headers.get("X-Relay-Token", "")
+                relay_seen["url"] = self.path
+                body = b"<rss><channel><item><title>BBC OK</title></item></channel></rss>"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/xml")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        relay_srv = ThreadingHTTPServer(("127.0.0.1", 0), MockRelay)
+        rt = threading.Thread(target=relay_srv.serve_forever, daemon=True)
+        rt.start()
+        try:
+            fn.NEWS_RELAY_URL = f"http://127.0.0.1:{relay_srv.server_address[1]}"
+            fn.NEWS_RELAY_TOKEN = "relay-secret-123"
+            # Port 1 on loopback fails fast -> triggers relay fallback
+            txt = fn.http_get_text("http://127.0.0.1:1/unreachable", timeout=0.5)
+            self.assertIn("BBC OK", txt)
+            self.assertEqual(relay_seen["token"], "relay-secret-123")
+            self.assertIn("http%3A%2F%2F127.0.0.1%3A1%2Funreachable", relay_seen["url"])
+        finally:
+            relay_srv.shutdown()
+            relay_srv.server_close()
+            rt.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()

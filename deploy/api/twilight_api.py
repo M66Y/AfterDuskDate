@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -41,6 +42,8 @@ RUNTIME_STATS_PATH = os.environ.get(
 GEO_CACHE_PATH = os.environ.get(
     "TWILIGHT_GEO_CACHE", "/var/lib/twilight/geo_cache.json"
 )
+NEWS_DB_PATH = os.environ.get("TWILIGHT_NEWS_DB", "/var/lib/twilight/news.db")
+NEWS_SCRIPT_PATH = os.environ.get("TWILIGHT_NEWS_SCRIPT", "/opt/twilight/fetch-news.py")
 ADMIN_TOKEN = os.environ.get("TWILIGHT_ADMIN_TOKEN", "").strip()
 MAX_VISIT_LOGS = max(100, int(os.environ.get("TWILIGHT_MAX_VISIT_LOGS", "2000")))
 COOLDOWN_SEC = max(0, int(os.environ.get("TWILIGHT_COOLDOWN", "5")))
@@ -136,6 +139,10 @@ COUNTRY_NAMES = {
 }
 
 OWNER_COMMENT_ID_RE = re.compile(r"^/api/owner/comments/(\d+)$")
+NEWS_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+_news_refresh_lock = threading.Lock()
+_news_refresh_state = {"running": False, "last_started": 0.0, "last_error": ""}
 
 
 def _log_err(msg: str) -> None:
@@ -396,6 +403,120 @@ def load_geo_cache():
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
+
+
+def build_news_response(req_date: str = ""):
+    dates = []
+    digest = None
+    if os.path.exists(NEWS_DB_PATH):
+        with contextlib.closing(sqlite3.connect(NEWS_DB_PATH, timeout=5.0)) as conn:
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "digests" in tables:
+                d_rows = conn.execute(
+                    """
+                    SELECT day, item_count, headline_note, generated_at, mail_sent
+                    FROM digests
+                    ORDER BY day DESC
+                    LIMIT 90
+                    """
+                ).fetchall()
+                dates = [
+                    {
+                        "day": r[0],
+                        "item_count": int(r[1] or 0),
+                        "headline_note": r[2] or "",
+                        "generated_at": r[3] or "",
+                        "mail_sent": bool(r[4]),
+                    }
+                    for r in d_rows
+                ]
+                target_day = req_date if (req_date and NEWS_DATE_RE.fullmatch(req_date)) else (dates[0]["day"] if dates else "")
+                if target_day:
+                    row = conn.execute(
+                        """
+                        SELECT day, generated_at, model, headline_note, payload_json, item_count, source_stats_json, mail_sent
+                        FROM digests
+                        WHERE day = ?
+                        """,
+                        (target_day,),
+                    ).fetchone()
+                    if row:
+                        try:
+                            sections = json.loads(row[4])
+                        except Exception:
+                            sections = {}
+                        try:
+                            source_stats = json.loads(row[6])
+                        except Exception:
+                            source_stats = {}
+                        digest = {
+                            "day": row[0],
+                            "generated_at": row[1],
+                            "model": row[2],
+                            "headline_note": row[3],
+                            "sections": sections if isinstance(sections, dict) else {},
+                            "item_count": int(row[5] or 0),
+                            "source_stats": source_stats if isinstance(source_stats, dict) else {},
+                            "mail_sent": bool(row[7]),
+                        }
+
+    with _news_refresh_lock:
+        refreshing = bool(_news_refresh_state["running"])
+        last_error = str(_news_refresh_state["last_error"] or "")
+
+    return {
+        "ok": True,
+        "dates": dates,
+        "digest": digest,
+        "refreshing": refreshing,
+        "last_error": last_error,
+        "deepseek_configured": bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()),
+        "qq_mail_configured": bool(
+            os.environ.get("QQ_MAIL_USER", "").strip()
+            and os.environ.get("QQ_MAIL_AUTH_CODE", "").strip()
+        ),
+    }
+
+
+def start_news_refresh(send_mail: bool = False):
+    now = time.time()
+    with _news_refresh_lock:
+        if _news_refresh_state["running"]:
+            return False, "already_running", 0
+        elapsed = now - _news_refresh_state["last_started"]
+        if _news_refresh_state["last_started"] and elapsed < 120.0:
+            return False, "cooldown", int(120.0 - elapsed) + 1
+        if not os.path.isfile(NEWS_SCRIPT_PATH):
+            return False, "script_missing", 0
+        _news_refresh_state["running"] = True
+        _news_refresh_state["last_started"] = now
+        _news_refresh_state["last_error"] = ""
+
+    cmd = [sys.executable, NEWS_SCRIPT_PATH, "--force"]
+    if not send_mail:
+        cmd.append("--no-mail")
+
+    def _runner():
+        err = ""
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=220, check=False)
+            if res.returncode != 0:
+                err = f"exit_{res.returncode}"
+        except Exception as exc:
+            err = exc.__class__.__name__
+        finally:
+            with _news_refresh_lock:
+                _news_refresh_state["running"] = False
+                _news_refresh_state["last_error"] = err
+
+    t = threading.Thread(target=_runner, daemon=True)
+    t.start()
+    return True, "started", 0
 
 
 def clean_header_val(val: str, max_len: int = 64) -> str:
@@ -988,6 +1109,16 @@ class Handler(BaseHTTPRequestHandler):
             if not self._require_owner(head_only=head_only):
                 return
             return self.send_json(200, build_owner_overview(time.time()), head_only=head_only)
+        if parsed.path == "/api/news":
+            if not self._require_owner(head_only=head_only):
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            req_date = (qs.get("date") or [""])[0].strip()
+            if req_date and not NEWS_DATE_RE.fullmatch(req_date):
+                return self.send_json(
+                    400, {"ok": False, "error": "invalid_date"}, head_only=head_only
+                )
+            return self.send_json(200, build_news_response(req_date), head_only=head_only)
         if parsed.path == "/api/comments":
             qs = urllib.parse.parse_qs(parsed.query)
             raw_page = (qs.get("page") or ["/"])[0]
@@ -1121,11 +1252,43 @@ class Handler(BaseHTTPRequestHandler):
             _log_err(f"DELETE error: {exc.__class__.__name__}")
             self.send_json(500, {"ok": False, "error": "internal_error"})
 
+    def _handle_news_refresh(self):
+        origin = self.headers.get("Origin", "")
+        if not is_origin_allowed(origin):
+            self._drain_small_body()
+            return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
+        if not self._require_owner(head_only=False):
+            self._drain_small_body()
+            return
+        send_mail = False
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if 0 < length <= 512:
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                if isinstance(body, dict):
+                    send_mail = bool(body.get("send_mail", False))
+            except Exception:
+                pass
+        elif length > 512:
+            self._drain_small_body()
+            return self.send_json(400, {"ok": False, "error": "invalid_body"})
+
+        started, reason, wait = start_news_refresh(send_mail=send_mail)
+        if not started:
+            code = 429 if reason == "cooldown" else (409 if reason == "already_running" else 503)
+            return self.send_json(code, {"ok": False, "error": reason, "wait": wait})
+        return self.send_json(202, {"ok": True, "status": "started", "send_mail": send_mail})
+
     def do_POST(self):
         try:
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/api/hit":
                 return self._handle_hit()
+            if parsed.path == "/api/news/refresh":
+                return self._handle_news_refresh()
             if parsed.path != "/api/comments":
                 return self.send_json(404, {"ok": False, "error": "not_found"})
 

@@ -1,0 +1,95 @@
+---
+import Layout from '../layouts/Layout.astro';
+import InnerNav from '../components/InnerNav.astro';
+---
+<Layout
+  title="每日简报"
+  description="黄昏之时站长私有去噪情报站"
+  noindex={true}
+>
+  <InnerNav />
+  <main class="inner stats-page news-page home-like-main" id="main-content" tabindex="-1">
+    <div id="news-root" class="stats-wrap news-wrap">
+      <header class="inner-head stats-hero-head">
+        <span class="kicker">PRIVATE BRIEFING · 5-MIN DE-NOISED DIGEST</span>
+        <h1>每日 <em>简报</em></h1>
+        <p>覆盖人工智能、计算机技术、游戏官方动态（终末地 · 星铁 · 绝区零 · PUBG）与国际要闻，每日 12:30 自动去噪生成并同步推送至 QQ 邮箱。</p>
+      </header>
+
+      <!-- Private Login Gate (shares sessionStorage token with /owner/) -->
+      <section class="stats-card owner-gate" id="news-gate" aria-label="站长身份验证">
+        <span class="stats-kicker">PRIVATE ACCESS · OWNER ONLY</span>
+        <h2>输入站长口令阅读私有简报</h2>
+        <p class="owner-gate-desc">
+          与 <code>/owner/</code> 共享同一站长口令（<code>TWILIGHT_ADMIN_TOKEN</code>），同一标签页内只需验证一次；未授权请求由后端直接拦截返回 <code>401</code>。
+        </p>
+        <form class="stats-auth-form" id="news-login-form" autocomplete="off">
+          <label class="sr-only" for="news-token-input">站长口令</label>
+          <input
+            id="news-token-input"
+            type="password"
+            placeholder="输入 TWILIGHT_ADMIN_TOKEN"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <button type="submit" class="stats-btn-primary" id="news-login-btn">验证并进入</button>
+        </form>
+        <p class="stats-auth-status" id="news-auth-status" role="status"></p>
+      </section>
+
+      <!-- Authenticated News Reader -->
+      <div id="news-app" class="stats-detail-panel" hidden>
+        <div class="owner-topbar news-topbar">
+          <div class="news-date-nav">
+            <button type="button" class="stats-btn-ghost owner-lock-pill" id="news-prev-btn" disabled>← 前一天</button>
+            <label class="sr-only" for="news-date-select">选择简报日期</label>
+            <select id="news-date-select" class="news-date-select"></select>
+            <button type="button" class="stats-btn-ghost owner-lock-pill" id="news-next-btn" disabled>后一天 →</button>
+          </div>
+          <div class="owner-topbar-actions">
+            <a class="stats-meta-pill news-link-pill" href="/owner/">私有看板 ↗</a>
+            <button type="button" class="stats-refresh-btn" id="news-trigger-btn">立即生成今日简报</button>
+            <button type="button" class="stats-btn-ghost owner-lock-pill" id="news-lock-btn">锁定退出</button>
+          </div>
+        </div>
+
+        <p class="stats-auth-status news-runtime-msg" id="news-status-msg" role="status"></p>
+
+        <!-- Headline summary banner -->
+        <section class="stats-card news-headline-card" id="news-headline-card">
+          <div class="news-headline-meta">
+            <span class="stats-kicker" id="news-day-kicker">TODAY · --</span>
+            <div class="news-badges">
+              <span class="stats-sub-badge" id="news-count-badge">0 条精选</span>
+              <span class="stats-sub-badge" id="news-mail-badge">邮件：--</span>
+              <span class="stats-sub-badge" id="news-model-badge">模型：--</span>
+            </div>
+          </div>
+          <p class="news-headline-note" id="news-headline-note">正在读取简报……</p>
+          <div class="news-section-filters" role="tablist" aria-label="按板块筛选简报">
+            <button type="button" class="owner-tab is-active" data-news-sec="all" aria-selected="true">全部</button>
+            <button type="button" class="owner-tab" data-news-sec="ai" aria-selected="false">人工智能</button>
+            <button type="button" class="owner-tab" data-news-sec="tech" aria-selected="false">计算机技术</button>
+            <button type="button" class="owner-tab" data-news-sec="games" aria-selected="false">游戏官方</button>
+            <button type="button" class="owner-tab" data-news-sec="world" aria-selected="false">国际新闻</button>
+          </div>
+        </section>
+
+        <!-- Structured Digest Sections -->
+        <div id="news-sections" class="news-sections">
+          <div class="stats-card stats-empty">暂无已生成的简报，配置好 DeepSeek Key 后点击上方「立即生成今日简报」或等待 12:30 自动推送。</div>
+        </div>
+
+        <!-- Source & Config Diagnostics Footer -->
+        <section class="stats-card news-meta-footer" aria-label="采集与配置状态">
+          <div class="news-diag-row">
+            <span id="news-gen-time">生成时间：--</span>
+            <span id="news-config-hint">DeepSeek：-- · QQ 邮箱：--</span>
+          </div>
+          <p class="news-source-summary" id="news-source-summary"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+</Layout>
