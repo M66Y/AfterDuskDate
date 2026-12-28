@@ -88,12 +88,13 @@ flowchart TD
     Step1 --> Step2 --> Step3 --> Step4 --> Step5 --> Step6
 ```
 
-### 当前已配置的路由清单
+### 当前已配置的路由与子域名清单
 
-| 子域名 | 域名 | 完整主机名 | 服务网址 | 说明 |
+| 子域名 | 域名 | 完整主机名 | 后端/服务指向 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| （留空） | `afterdusk.date` | `afterdusk.date` | `http://127.0.0.1:80` | 主站静态页 + `/api/` 后端 |
-| `music` | `afterdusk.date` | `music.afterdusk.date` | `http://127.0.0.1:80` | 经 Nginx 注入主题后转 `:4533` |
+| （留空） | `afterdusk.date` | `afterdusk.date` | Tunnel → `http://127.0.0.1:80` | 主站静态页 + `/api/` 后端（含 `/stats/`、`/owner/`、`/news/`） |
+| `music` | `afterdusk.date` | `music.afterdusk.date` | Tunnel → `http://127.0.0.1:80` | 经 Nginx 注入主题后转 `:4533`（Navidrome） |
+| `relay` | `afterdusk.date` | `relay.afterdusk.date` | Cloudflare Worker (`afterdusk-news-relay`) | 私有白名单信源中转（需 `X-Relay-Token`，供 RK3566 拉取 BBC 等海外源） |
 
 ### 何时填 `:80`，何时填服务端口？
 - **需要 Nginx 分流、自定义响应头或注入 CSS/JS**：服务网址填 `http://127.0.0.1:80`，同时在 `/etc/nginx/sites-available/twilight` 中新增一个 `server_name 新子域名;` 块。
@@ -161,7 +162,36 @@ Cloudflare 默认不会缓存 `.m4a` 音频文件，已在控制台添加规则�
 
 ---
 
-## 7. 域名与 SSL 安全注意事项
+## 7. Cloudflare 边缘安全、GeoIP 与 Worker 中转配置（已上线）
+
+### 7.1 访客地区请求头（Managed Transforms）
+为让 `/owner/` 私有看板零延迟显示访客省市地区，已在 Cloudflare 开启免费托管转换：
+- **入口（新版面板）**：**Rules → Settings → Managed Transforms**（或左上角 `Ctrl + K` 搜索 `Managed Transforms`）。
+- **操作**：在 **HTTP request headers** 中开启 **`Add visitor location headers`**，Cloudflare 会在每次请求头中注入 `CF-IPCountry`、`CF-Region`、`CF-IPCity`，经 Nginx 转发给 `twilight-api`。
+
+### 7.2 AI 爬虫拦截与 Bot Fight Mode（保护热点回源流量）
+Cloudflare Free 计划本身不按流量计费，但未命中缓存的爬虫请求会回源消耗 RK3566 所连平板/手机热点的流量。已在边缘开启两项免费拦截：
+- **Security → Overview（Bot traffic）**：
+  - **`Bot fight mode`**：开启（在边缘挑战恶意自动化机器人）；
+  - **`Training`（AI 训练爬虫）**：设为 **`Block`**；
+  - **`Search`（谷歌/必应等搜索引擎）**：保持 **`Allow (do not block)`**。
+- **AI Crawl Control → Overview**：开启 **`Enable Bot Preference Sync`**，自动将拦截策略同步至 `robots.txt` 头部。
+
+### 7.3 私有海外信源中转 Worker（`relay.afterdusk.date`）
+- **源码**：[deploy/cloudflare/news-relay-worker.js](../deploy/cloudflare/news-relay-worker.js)（仅放行白名单域名 + 校验 `X-Relay-Token`，无 Token 返回 `401`）。
+- **部署要点**：
+  1. 在 **Compute → Workers & Pages → + Create application** 创建 `afterdusk-news-relay`（**不要**开启 `Protect with Cloudflare Access`，否则脚本请求会被拦成网页登录）。
+  2. **Domains → + Add Domain**：两步选择，先点 `afterdusk.date`，再填子域名前缀 `relay`（`Production`），并关闭默认的 `*.workers.dev` 入口（国内网络无法直连 `workers.dev`）。
+  3. **Settings → Variables and Secrets**：添加 Secret 类型环境变量 **`RELAY_TOKEN`**（值与 RK3566 `/etc/twilight/env` 中的 `NEWS_RELAY_TOKEN` 一致）。
+
+### 7.4 公网真实 DNS 解析与本机 Fake-IP 差异
+2026-12-28 通过 Cloudflare DoH（加密 DNS）实测，`afterdusk.date`、`music.afterdusk.date`、`relay.afterdusk.date` 均解析为 Cloudflare 公网 Anycast 边缘节点 IP（IPv4：`104.21.70.172` / `172.67.138.7`，IPv6：`2606:4700:...`），**完全隐藏了家庭宽带、平板热点与 RK3566 的真实 IP**。
+
+> **排障提示**：在开启 Clash Verge（`any:53` DNS 劫持）的 Windows 电脑上直接执行 `nslookup` 或 `Resolve-DnsName`，会看到代理软件分配的虚拟网段 `198.18.x.x`（Fake-IP）；如需确认全球公网真实记录，应改查 DoH（如 `https://cloudflare-dns.com/dns-query`）或在未开代理的设备查询。
+
+---
+
+## 8. 域名与 SSL 安全注意事项
 
 - **不要随意在 Cloudflare 关闭代理（橙色云朵）**：本方案依赖 Tunnel 代理隐藏开发板真实网络位置并自动提供 HTTPS。
 - **不要在公开仓库或聊天中泄露 Tunnel Token**：拥有 Token 的人可以伪造副本接入你的隧道。
@@ -170,9 +200,10 @@ Cloudflare 默认不会缓存 `.m4a` 音频文件，已在控制台添加规则�
 
 ---
 
-## 8. 我的补充笔记 / 待办
+## 9. 我的补充笔记 / 待办
 
 - [x] 在 Cloudflare 面板为 `/audio/*` 添加 Cache Rule（已验证 `cf-cache-status: HIT`）
 - [x] 开启 **Always Use HTTPS**（实测 `http://afterdusk.date/` → `301 https://afterdusk.date/`）、Nginx 增加 `absolute_redirect off;` 并移除未使用的 `www.afterdusk.date`
+- [x] 开启 `Add visitor location headers`、`Bot fight mode`、`Training → Block` 与私有 Worker `relay.afterdusk.date`
 - [ ] 记录域名每年续费日期与绑定支付方式提醒（**不要写卡号/CVV**）
 - [ ] 需要新增子域名时，在第 4 节表格中同步追加记录
