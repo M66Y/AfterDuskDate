@@ -7,6 +7,7 @@ const ALLOWED_HOSTS = new Set([
   "huggingface.co",
   "hf-mirror.com",
   "api.steampowered.com",
+  "api.github.com",
   "openai.com",
   "hnrss.org",
   "feeds.reuters.com",

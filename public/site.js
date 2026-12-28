@@ -1708,6 +1708,10 @@
     const nextBtn = $('#news-next-btn');
     const triggerBtn = $('#news-trigger-btn');
     const lockBtn = $('#news-lock-btn');
+    const radarChipsEl = $('#news-radar-chips');
+    const radarForm = $('#news-radar-form');
+    const radarInput = $('#news-radar-input');
+    const ghStarBtn = $('#news-gh-star-btn');
     const secButtons = [...$$('[data-news-sec]')];
 
     const SEC_DEFS = [
@@ -1716,10 +1720,14 @@
       { key: 'games', label: '游戏官方动态', tag: 'GAMES' },
       { key: 'world', label: '国际新闻', tag: 'WORLD' },
     ];
+    const SEC_LABEL_MAP = Object.fromEntries(SEC_DEFS.map((d) => [d.key, d.label]));
 
     let datesList = [];
     let currentDay = '';
     let latestDigest = null;
+    let bookmarksList = [];
+    let bookmarkByUrl = new Map();
+    let radarKeywords = [];
     let activeSec = 'all';
     let wasRefreshing = false;
     let pollTimer = 0;
@@ -1745,9 +1753,277 @@
       } catch { }
     };
 
+    const matchRadar = (item) => {
+      if (!radarKeywords.length) return [];
+      const hay = `${item.source || ''} ${item.title || ''} ${item.one_liner || ''} ${item.details || ''}`.toLowerCase();
+      const hits = [];
+      for (const kw of radarKeywords) {
+        const k = String(kw || '').trim();
+        if (k && hay.includes(k.toLowerCase()) && !hits.includes(k)) hits.push(k);
+      }
+      return hits;
+    };
+
+    const rebuildBookmarkMap = () => {
+      bookmarkByUrl = new Map();
+      bookmarksList.forEach((b) => {
+        if (b && b.url) bookmarkByUrl.set(b.url, b);
+      });
+      setText('#news-saved-count', String(bookmarksList.length));
+    };
+
+    const saveRadarKeywords = async (nextList) => {
+      const tok = getToken();
+      if (!tok) return;
+      try {
+        const resp = await fetchWithTimeout('/api/news/keywords', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tok}`,
+          },
+          body: JSON.stringify({ keywords: nextList }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data?.ok && Array.isArray(data.radar_keywords)) {
+          radarKeywords = data.radar_keywords;
+          renderRadarChips();
+          renderSections();
+        }
+      } catch { }
+    };
+
+    const renderRadarChips = () => {
+      if (!radarChipsEl) return;
+      if (!radarKeywords.length) {
+        const span = document.createElement('span');
+        span.className = 'news-saved-day';
+        span.textContent = '暂无关键词';
+        radarChipsEl.replaceChildren(span);
+        return;
+      }
+      radarChipsEl.replaceChildren(...radarKeywords.map((kw) => {
+        const chip = document.createElement('span');
+        chip.className = 'news-radar-chip';
+        const txt = document.createElement('span');
+        txt.textContent = kw;
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = '×';
+        del.setAttribute('aria-label', `删除雷达关键词 ${kw}`);
+        del.addEventListener('click', () => {
+          saveRadarKeywords(radarKeywords.filter((x) => x !== kw));
+        });
+        chip.append(txt, del);
+        return chip;
+      }));
+    };
+
+    const toggleBookmark = async (item, sectorKey, btn) => {
+      const tok = getToken();
+      if (!tok || !item?.url) return;
+      if (btn) btn.disabled = true;
+      const existing = bookmarkByUrl.get(item.url);
+      try {
+        if (existing) {
+          const resp = await fetchWithTimeout(`/api/news/bookmarks/${encodeURIComponent(existing.url_hash)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${tok}` },
+          });
+          if (resp.ok) {
+            bookmarksList = bookmarksList.filter((b) => b.url !== item.url);
+            rebuildBookmarkMap();
+            renderSections();
+            renderDailyModule();
+          }
+        } else {
+          const resp = await fetchWithTimeout('/api/news/bookmarks', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${tok}`,
+            },
+            body: JSON.stringify({
+              url: item.url,
+              title: item.title || item.one_liner || '未命名条目',
+              one_liner: item.one_liner || item.title || '',
+              details: item.details || '',
+              source: item.source || '',
+              sector: sectorKey || 'tech',
+              day: item.day || currentDay || '',
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data?.ok && data.bookmark) {
+            bookmarksList = [data.bookmark, ...bookmarksList.filter((b) => b.url !== data.bookmark.url)];
+            rebuildBookmarkMap();
+            renderSections();
+            renderDailyModule();
+          }
+        }
+      } catch {
+        setStatus(statusMsg, '收藏状态更新失败，请稍后重试。', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    const buildNewsItemEl = (it, sectorKey, showDay = false) => {
+      const hits = matchRadar(it);
+      const starred = bookmarkByUrl.has(it.url);
+      const li = document.createElement('li');
+      li.className = `news-item${hits.length ? ' is-radar-hit' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'news-item-top';
+      const tags = document.createElement('div');
+      tags.className = 'news-item-tags';
+
+      const src = document.createElement('span');
+      src.className = 'news-item-source';
+      src.textContent = it.source || SEC_LABEL_MAP[sectorKey] || '精选';
+      tags.append(src);
+
+      if (showDay && it.day) {
+        const dayBadge = document.createElement('span');
+        dayBadge.className = 'news-saved-day';
+        dayBadge.textContent = `${it.day} · ${SEC_LABEL_MAP[sectorKey] || sectorKey || '简报'}`;
+        tags.append(dayBadge);
+      }
+
+      if (hits.length) {
+        const rb = document.createElement('span');
+        rb.className = 'news-radar-badge';
+        rb.textContent = `★ 命中：${hits.slice(0, 3).join(' · ')}`;
+        tags.append(rb);
+      }
+
+      const starBtn = document.createElement('button');
+      starBtn.type = 'button';
+      starBtn.className = `news-star-btn${starred ? ' is-starred' : ''}`;
+      starBtn.textContent = starred ? '★ 已收藏' : '☆ 收藏';
+      starBtn.addEventListener('click', () => toggleBookmark(it, sectorKey, starBtn));
+
+      top.append(tags, starBtn);
+
+      const p1 = document.createElement('p');
+      p1.className = 'news-item-conclusion';
+      p1.textContent = it.one_liner || it.title || '';
+      const p2 = document.createElement('p');
+      p2.className = 'news-item-details';
+      p2.textContent = it.details || '';
+      li.append(top, p1, p2);
+
+      if (it.url && /^https?:\/\//i.test(it.url)) {
+        const a = document.createElement('a');
+        a.className = 'news-item-link';
+        a.href = it.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = `查看原文：${it.title || '原文链接'} ↗`;
+        li.append(a);
+      }
+      return li;
+    };
+
+    const renderDailyModule = () => {
+      const wrap = $('#news-daily-module');
+      const ghCard = $('#news-gh-card');
+      const tipCard = $('#news-408-card');
+      if (!wrap || !ghCard || !tipCard) return;
+
+      const extras = latestDigest?.extras || {};
+      const gh = extras.github_pick;
+      const tip = extras.cs408_tip;
+      const hideInSaved = activeSec === 'saved';
+
+      const hasGh = !hideInSaved && gh && typeof gh === 'object' && gh.name;
+      const hasTip = !hideInSaved && tip && typeof tip === 'object' && tip.title;
+
+      ghCard.hidden = !hasGh;
+      tipCard.hidden = !hasTip;
+      wrap.hidden = !(hasGh || hasTip);
+
+      if (hasGh) {
+        setText('#news-gh-name', gh.name);
+        setText('#news-gh-stars', `★ ${fmtCount(gh.stars)}`);
+        setText('#news-gh-lang', gh.language || '开源');
+        setText('#news-gh-summary', gh.summary || '');
+        const ghLink = $('#news-gh-link');
+        if (ghLink && gh.url && /^https?:\/\//i.test(gh.url)) {
+          ghLink.href = gh.url;
+        }
+        if (ghStarBtn) {
+          const starred = bookmarkByUrl.has(gh.url);
+          ghStarBtn.className = `news-star-btn${starred ? ' is-starred' : ''}`;
+          ghStarBtn.textContent = starred ? '★ 已收藏' : '☆ 收藏';
+          ghStarBtn.onclick = () => toggleBookmark({
+            url: gh.url,
+            title: gh.name,
+            one_liner: `${gh.name}（★ ${fmtCount(gh.stars)} · ${gh.language || '开源'}）`,
+            details: gh.summary || '',
+            source: 'GitHub 每日开源',
+            day: currentDay,
+          }, 'tech', ghStarBtn);
+        }
+      }
+
+      if (hasTip) {
+        setText('#news-408-subject', tip.subject || '408 核心');
+        setText('#news-408-title', tip.title);
+        setText('#news-408-summary', tip.summary || '');
+        setText('#news-408-key', tip.key_point ? `考点速记：${tip.key_point}` : '');
+      }
+    };
+
     const renderSections = () => {
       const container = $('#news-sections');
       if (!container) return;
+
+      // Update radar hit count across current digest
+      let radarHitsTotal = 0;
+      if (latestDigest?.sections) {
+        for (const def of SEC_DEFS) {
+          const arr = Array.isArray(latestDigest.sections[def.key]) ? latestDigest.sections[def.key] : [];
+          arr.forEach((it) => { if (matchRadar(it).length) radarHitsTotal += 1; });
+        }
+      }
+      setText('#news-radar-count', String(radarHitsTotal));
+      renderDailyModule();
+
+      // Saved bookmarks notebook tab
+      if (activeSec === 'saved') {
+        if (!bookmarksList.length) {
+          const box = document.createElement('div');
+          box.className = 'stats-card stats-empty';
+          box.textContent = '收藏夹还是空的。阅读简报时点击任意条目右上角的「☆ 收藏」，即可沉淀到这里方便周末集中精读。';
+          container.replaceChildren(box);
+          return;
+        }
+        const card = document.createElement('section');
+        card.className = 'stats-card news-sec-card';
+        const head = document.createElement('div');
+        head.className = 'news-sec-head';
+        const left = document.createElement('div');
+        const kicker = document.createElement('span');
+        kicker.className = 'stats-kicker';
+        kicker.textContent = 'BOOKMARKS · READ LATER';
+        const h2 = document.createElement('h2');
+        h2.textContent = '我的收藏与稍后精读';
+        left.append(kicker, h2);
+        const count = document.createElement('span');
+        count.className = 'stats-sub-badge';
+        count.textContent = `${bookmarksList.length} 条`;
+        head.append(left, count);
+
+        const ul = document.createElement('ul');
+        ul.className = 'news-item-list';
+        bookmarksList.forEach((b) => ul.append(buildNewsItemEl(b, b.sector || 'tech', true)));
+        card.append(head, ul);
+        container.replaceChildren(card);
+        return;
+      }
+
       if (!latestDigest) {
         const box = document.createElement('div');
         box.className = 'stats-card stats-empty';
@@ -1759,8 +2035,11 @@
       const secs = latestDigest.sections || {};
       const cards = [];
       for (const def of SEC_DEFS) {
-        if (activeSec !== 'all' && activeSec !== def.key) continue;
-        const items = Array.isArray(secs[def.key]) ? secs[def.key] : [];
+        if (activeSec !== 'all' && activeSec !== 'radar' && activeSec !== def.key) continue;
+        let items = Array.isArray(secs[def.key]) ? secs[def.key] : [];
+        if (activeSec === 'radar') {
+          items = items.filter((it) => matchRadar(it).length > 0);
+        }
         if (!items.length) continue;
 
         const card = document.createElement('section');
@@ -1781,30 +2060,7 @@
 
         const ul = document.createElement('ul');
         ul.className = 'news-item-list';
-        items.forEach((it) => {
-          const li = document.createElement('li');
-          li.className = 'news-item';
-          const src = document.createElement('span');
-          src.className = 'news-item-source';
-          src.textContent = it.source || def.label;
-          const p1 = document.createElement('p');
-          p1.className = 'news-item-conclusion';
-          p1.textContent = it.one_liner || it.title || '';
-          const p2 = document.createElement('p');
-          p2.className = 'news-item-details';
-          p2.textContent = it.details || '';
-          li.append(src, p1, p2);
-          if (it.url && /^https?:\/\//i.test(it.url)) {
-            const a = document.createElement('a');
-            a.className = 'news-item-link';
-            a.href = it.url;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.textContent = `查看原文：${it.title || '原文链接'} ↗`;
-            li.append(a);
-          }
-          ul.append(li);
-        });
+        items.forEach((it) => ul.append(buildNewsItemEl(it, def.key, false)));
 
         card.append(head, ul);
         cards.push(card);
@@ -1813,7 +2069,9 @@
       if (!cards.length) {
         const box = document.createElement('div');
         box.className = 'stats-card stats-empty';
-        box.textContent = activeSec === 'all' ? '当日暂无筛选后的高价值新闻。' : '该板块当日暂无重要更新。';
+        box.textContent = activeSec === 'radar'
+          ? '当日简报暂未命中任何雷达关键词，可在上方添加新的关注词。'
+          : (activeSec === 'all' ? '当日暂无筛选后的高价值新闻。' : '该板块当日暂无重要更新。');
         container.replaceChildren(box);
       } else {
         container.replaceChildren(...cards);
@@ -1839,7 +2097,6 @@
         return opt;
       }));
       const idx = datesList.findIndex((d) => d.day === currentDay);
-      // datesList is newest-first: idx+1 is older (前一天), idx-1 is newer (后一天)
       if (prevBtn) prevBtn.disabled = idx < 0 || idx >= datesList.length - 1;
       if (nextBtn) nextBtn.disabled = idx <= 0;
     };
@@ -1850,7 +2107,11 @@
 
       datesList = Array.isArray(data.dates) ? data.dates : [];
       latestDigest = data.digest || null;
+      bookmarksList = Array.isArray(data.bookmarks) ? data.bookmarks : [];
+      radarKeywords = Array.isArray(data.radar_keywords) ? data.radar_keywords : [];
       currentDay = latestDigest?.day || datesList[0]?.day || '';
+      rebuildBookmarkMap();
+      renderRadarChips();
       syncDateControls();
 
       if (latestDigest) {
@@ -1911,6 +2172,20 @@
         }
       }
     };
+
+    if (radarForm) {
+      on(radarForm, 'submit', (e) => {
+        e.preventDefault();
+        const raw = (radarInput?.value || '').trim();
+        if (!raw) return;
+        if (radarKeywords.some((k) => k.toLowerCase() === raw.toLowerCase())) {
+          if (radarInput) radarInput.value = '';
+          return;
+        }
+        if (radarInput) radarInput.value = '';
+        saveRadarKeywords([...radarKeywords, raw].slice(0, 20));
+      });
+    }
 
     const lockNews = (msg = '已锁定并清除当前标签页口令。') => {
       clearTimeout(pollTimer);

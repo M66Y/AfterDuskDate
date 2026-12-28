@@ -140,6 +140,12 @@ COUNTRY_NAMES = {
 
 OWNER_COMMENT_ID_RE = re.compile(r"^/api/owner/comments/(\d+)$")
 NEWS_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+NEWS_BOOKMARK_HASH_RE = re.compile(r"^/api/news/bookmarks/([a-f0-9]{16,32})$")
+
+DEFAULT_RADAR_KEYWORDS = [
+    "终末地", "星穹铁道", "绝区零", "PUBG", "兑换码",
+    "开源", "Linux", "DeepSeek", "前瞻", "维护",
+]
 
 _news_refresh_lock = threading.Lock()
 _news_refresh_state = {"running": False, "last_started": 0.0, "last_error": ""}
@@ -405,11 +411,51 @@ def load_geo_cache():
         return {}
 
 
+def _open_news_db(create: bool = False) -> sqlite3.Connection:
+    parent = os.path.dirname(NEWS_DB_PATH)
+    if create and parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(NEWS_DB_PATH, timeout=5.0)
+    conn.execute("PRAGMA busy_timeout=5000")
+    if create:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bookmarks (
+                url_hash TEXT PRIMARY KEY,
+                url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                one_liner TEXT NOT NULL,
+                details TEXT NOT NULL,
+                source TEXT NOT NULL,
+                sector TEXT NOT NULL DEFAULT 'tech',
+                day TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL
+            )
+            """
+        )
+    return conn
+
+
+def _news_url_hash(url: str) -> str:
+    return hashlib.sha256((url or "").strip().encode("utf-8")).hexdigest()[:24]
+
+
 def build_news_response(req_date: str = ""):
     dates = []
     digest = None
+    bookmarks = []
+    radar_keywords = list(DEFAULT_RADAR_KEYWORDS)
     if os.path.exists(NEWS_DB_PATH):
-        with contextlib.closing(sqlite3.connect(NEWS_DB_PATH, timeout=5.0)) as conn:
+        with contextlib.closing(_open_news_db(create=False)) as conn:
             tables = {
                 r[0]
                 for r in conn.execute(
@@ -417,6 +463,8 @@ def build_news_response(req_date: str = ""):
                 ).fetchall()
             }
             if "digests" in tables:
+                d_cols = {r[1] for r in conn.execute("PRAGMA table_info(digests)").fetchall()}
+                has_extras = "extras_json" in d_cols
                 d_rows = conn.execute(
                     """
                     SELECT day, item_count, headline_note, generated_at, mail_sent
@@ -437,14 +485,12 @@ def build_news_response(req_date: str = ""):
                 ]
                 target_day = req_date if (req_date and NEWS_DATE_RE.fullmatch(req_date)) else (dates[0]["day"] if dates else "")
                 if target_day:
-                    row = conn.execute(
-                        """
-                        SELECT day, generated_at, model, headline_note, payload_json, item_count, source_stats_json, mail_sent
-                        FROM digests
-                        WHERE day = ?
-                        """,
-                        (target_day,),
-                    ).fetchone()
+                    sel = (
+                        "SELECT day, generated_at, model, headline_note, payload_json, item_count, source_stats_json, mail_sent, extras_json"
+                        if has_extras
+                        else "SELECT day, generated_at, model, headline_note, payload_json, item_count, source_stats_json, mail_sent, '{}'"
+                    )
+                    row = conn.execute(f"{sel} FROM digests WHERE day = ?", (target_day,)).fetchone()
                     if row:
                         try:
                             sections = json.loads(row[4])
@@ -454,6 +500,10 @@ def build_news_response(req_date: str = ""):
                             source_stats = json.loads(row[6])
                         except Exception:
                             source_stats = {}
+                        try:
+                            extras = json.loads(row[8] or "{}")
+                        except Exception:
+                            extras = {}
                         digest = {
                             "day": row[0],
                             "generated_at": row[1],
@@ -463,7 +513,42 @@ def build_news_response(req_date: str = ""):
                             "item_count": int(row[5] or 0),
                             "source_stats": source_stats if isinstance(source_stats, dict) else {},
                             "mail_sent": bool(row[7]),
+                            "extras": extras if isinstance(extras, dict) else {},
                         }
+            if "bookmarks" in tables:
+                b_rows = conn.execute(
+                    """
+                    SELECT url_hash, url, title, one_liner, details, source, sector, day, created_at
+                    FROM bookmarks
+                    ORDER BY created_at DESC
+                    LIMIT 200
+                    """
+                ).fetchall()
+                bookmarks = [
+                    {
+                        "url_hash": r[0],
+                        "url": r[1],
+                        "title": r[2],
+                        "one_liner": r[3],
+                        "details": r[4],
+                        "source": r[5],
+                        "sector": r[6],
+                        "day": r[7],
+                        "saved_at": format_cst_label(int(r[8] or 0)),
+                    }
+                    for r in b_rows
+                ]
+            if "settings" in tables:
+                s_row = conn.execute(
+                    "SELECT value_json FROM settings WHERE key = 'radar_keywords'"
+                ).fetchone()
+                if s_row and s_row[0]:
+                    try:
+                        parsed_kw = json.loads(s_row[0])
+                        if isinstance(parsed_kw, list):
+                            radar_keywords = [str(k).strip() for k in parsed_kw if str(k).strip()][:20]
+                    except Exception:
+                        pass
 
     with _news_refresh_lock:
         refreshing = bool(_news_refresh_state["running"])
@@ -473,6 +558,9 @@ def build_news_response(req_date: str = ""):
         "ok": True,
         "dates": dates,
         "digest": digest,
+        "bookmarks": bookmarks,
+        "bookmarked_urls": [b["url"] for b in bookmarks],
+        "radar_keywords": radar_keywords,
         "refreshing": refreshing,
         "last_error": last_error,
         "deepseek_configured": bool(os.environ.get("DEEPSEEK_API_KEY", "").strip()),
@@ -1231,6 +1319,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         try:
             parsed = urllib.parse.urlparse(self.path)
+            m_bm = NEWS_BOOKMARK_HASH_RE.fullmatch(parsed.path)
+            if m_bm:
+                origin = self.headers.get("Origin", "")
+                if not is_origin_allowed(origin):
+                    return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
+                if not self._require_owner(head_only=False):
+                    return
+                uh = m_bm.group(1)
+                with contextlib.closing(_open_news_db(create=True)) as conn, conn:
+                    cur = conn.execute("DELETE FROM bookmarks WHERE url_hash = ?", (uh,))
+                    deleted = cur.rowcount
+                if deleted <= 0:
+                    return self.send_json(404, {"ok": False, "error": "bookmark_not_found"})
+                return self.send_json(200, {"ok": True, "deleted": uh})
+
             m = OWNER_COMMENT_ID_RE.fullmatch(parsed.path)
             if not m:
                 return self.send_json(404, {"ok": False, "error": "not_found"})
@@ -1282,6 +1385,115 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(code, {"ok": False, "error": reason, "wait": wait})
         return self.send_json(202, {"ok": True, "status": "started", "send_mail": send_mail})
 
+    def _handle_news_bookmark_add(self):
+        origin = self.headers.get("Origin", "")
+        if not is_origin_allowed(origin):
+            self._drain_small_body()
+            return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
+        if not self._require_owner(head_only=False):
+            self._drain_small_body()
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json(400, {"ok": False, "error": "invalid_length"})
+        if length <= 0 or length > 4096:
+            self._drain_small_body()
+            return self.send_json(400, {"ok": False, "error": "invalid_body"})
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return self.send_json(400, {"ok": False, "error": "invalid_json"})
+        if not isinstance(data, dict):
+            return self.send_json(400, {"ok": False, "error": "invalid_fields"})
+        url = str(data.get("url") or "").strip()
+        title = str(data.get("title") or "").strip()[:120]
+        if not url or not (url.startswith("https://") or url.startswith("http://")) or not title:
+            return self.send_json(400, {"ok": False, "error": "invalid_fields"})
+        one_liner = str(data.get("one_liner") or title).strip()[:160]
+        details = str(data.get("details") or "").strip()[:400]
+        source = str(data.get("source") or "").strip()[:40]
+        sector = str(data.get("sector") or "tech").strip()[:16]
+        day = str(data.get("day") or format_cst_day(time.time())).strip()[:16]
+        ts = int(time.time())
+        uh = _news_url_hash(url)
+        with contextlib.closing(_open_news_db(create=True)) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO bookmarks (url_hash, url, title, one_liner, details, source, sector, day, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(url_hash) DO UPDATE SET
+                    title = excluded.title,
+                    one_liner = excluded.one_liner,
+                    details = excluded.details,
+                    source = excluded.source,
+                    sector = excluded.sector,
+                    day = excluded.day,
+                    created_at = excluded.created_at
+                """,
+                (uh, url, title, one_liner, details, source, sector, day, ts),
+            )
+        return self.send_json(
+            200,
+            {
+                "ok": True,
+                "url_hash": uh,
+                "bookmark": {
+                    "url_hash": uh,
+                    "url": url,
+                    "title": title,
+                    "one_liner": one_liner,
+                    "details": details,
+                    "source": source,
+                    "sector": sector,
+                    "day": day,
+                    "saved_at": format_cst_label(ts),
+                },
+            },
+        )
+
+    def _handle_news_keywords(self):
+        origin = self.headers.get("Origin", "")
+        if not is_origin_allowed(origin):
+            self._drain_small_body()
+            return self.send_json(403, {"ok": False, "error": "forbidden_origin"})
+        if not self._require_owner(head_only=False):
+            self._drain_small_body()
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_json(400, {"ok": False, "error": "invalid_length"})
+        if length <= 0 or length > 2048:
+            self._drain_small_body()
+            return self.send_json(400, {"ok": False, "error": "invalid_body"})
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return self.send_json(400, {"ok": False, "error": "invalid_json"})
+        if not isinstance(data, dict) or not isinstance(data.get("keywords"), list):
+            return self.send_json(400, {"ok": False, "error": "invalid_fields"})
+        cleaned = []
+        seen_low = set()
+        for raw in data["keywords"]:
+            if not isinstance(raw, str):
+                continue
+            k = clean_header_val(raw, 16)
+            if k and k.lower() not in seen_low:
+                seen_low.add(k.lower())
+                cleaned.append(k)
+            if len(cleaned) >= 20:
+                break
+        with contextlib.closing(_open_news_db(create=True)) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO settings (key, value_json) VALUES ('radar_keywords', ?)
+                ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
+                """,
+                (json.dumps(cleaned, ensure_ascii=False),),
+            )
+        return self.send_json(200, {"ok": True, "radar_keywords": cleaned})
+
     def do_POST(self):
         try:
             parsed = urllib.parse.urlparse(self.path)
@@ -1289,6 +1501,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._handle_hit()
             if parsed.path == "/api/news/refresh":
                 return self._handle_news_refresh()
+            if parsed.path == "/api/news/bookmarks":
+                return self._handle_news_bookmark_add()
+            if parsed.path == "/api/news/keywords":
+                return self._handle_news_keywords()
             if parsed.path != "/api/comments":
                 return self.send_json(404, {"ok": False, "error": "not_found"})
 

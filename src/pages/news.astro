@@ -56,7 +56,7 @@ import InnerNav from '../components/InnerNav.astro';
 
         <p class="stats-auth-status news-runtime-msg" id="news-status-msg" role="status"></p>
 
-        <!-- Headline summary banner -->
+        <!-- Headline summary banner + Filter tabs + Keyword Radar -->
         <section class="stats-card news-headline-card" id="news-headline-card">
           <div class="news-headline-meta">
             <span class="stats-kicker" id="news-day-kicker">TODAY · --</span>
@@ -67,19 +67,69 @@ import InnerNav from '../components/InnerNav.astro';
             </div>
           </div>
           <p class="news-headline-note" id="news-headline-note">正在读取简报……</p>
+
           <div class="news-section-filters" role="tablist" aria-label="按板块筛选简报">
             <button type="button" class="owner-tab is-active" data-news-sec="all" aria-selected="true">全部</button>
             <button type="button" class="owner-tab" data-news-sec="ai" aria-selected="false">人工智能</button>
             <button type="button" class="owner-tab" data-news-sec="tech" aria-selected="false">计算机技术</button>
             <button type="button" class="owner-tab" data-news-sec="games" aria-selected="false">游戏官方</button>
             <button type="button" class="owner-tab" data-news-sec="world" aria-selected="false">国际新闻</button>
+            <button type="button" class="owner-tab news-tab-radar" data-news-sec="radar" aria-selected="false">
+              ★ 雷达命中 <small id="news-radar-count">0</small>
+            </button>
+            <button type="button" class="owner-tab news-tab-saved" data-news-sec="saved" aria-selected="false">
+              ☆ 已收藏 <small id="news-saved-count">0</small>
+            </button>
+          </div>
+
+          <div class="news-radar-bar" aria-label="专属关键词高亮雷达">
+            <span class="news-radar-label">关键词雷达</span>
+            <div class="news-radar-chips" id="news-radar-chips"></div>
+            <form class="news-radar-form" id="news-radar-form" autocomplete="off">
+              <label class="sr-only" for="news-radar-input">添加高亮关键词</label>
+              <input
+                id="news-radar-input"
+                type="text"
+                maxlength="16"
+                placeholder="+ 添加关键词"
+                autocomplete="off"
+              />
+              <button type="submit">添加</button>
+            </form>
           </div>
         </section>
 
-        <!-- Structured Digest Sections -->
+        <!-- Structured Digest Sections (or Bookmarks Notebook) -->
         <div id="news-sections" class="news-sections">
           <div class="stats-card stats-empty">暂无已生成的简报，配置好 DeepSeek Key 后点击上方「立即生成今日简报」或等待 12:30 自动推送。</div>
         </div>
+
+        <!-- Daily 1-Item Bonus Module: GitHub Trending Pick + 408 CS Knowledge -->
+        <section class="news-daily-grid" id="news-daily-module" aria-label="每日小模块：热门开源与 408 一知" hidden>
+          <article class="stats-card news-daily-card news-gh-card" id="news-gh-card" hidden>
+            <div class="news-item-top">
+              <span class="stats-kicker news-gh-kicker">GITHUB 每日精选开源</span>
+              <button type="button" class="news-star-btn" id="news-gh-star-btn">☆ 收藏</button>
+            </div>
+            <h3 class="news-daily-title" id="news-gh-name">--</h3>
+            <div class="news-gh-meta">
+              <span class="stats-play-badge" id="news-gh-stars">★ 0</span>
+              <span class="stats-sub-badge" id="news-gh-lang">--</span>
+            </div>
+            <p class="news-item-details" id="news-gh-summary"></p>
+            <a class="news-item-link" id="news-gh-link" href="#" target="_blank" rel="noopener noreferrer">打开 GitHub 仓库 ↗</a>
+          </article>
+
+          <article class="stats-card news-daily-card news-408-card" id="news-408-card" hidden>
+            <div class="news-item-top">
+              <span class="stats-kicker">408 每日一知</span>
+              <span class="stats-sub-badge" id="news-408-subject">核心基础</span>
+            </div>
+            <h3 class="news-daily-title" id="news-408-title">--</h3>
+            <p class="news-item-details" id="news-408-summary"></p>
+            <p class="news-408-key" id="news-408-key"></p>
+          </article>
+        </section>
 
         <!-- Source & Config Diagnostics Footer -->
         <section class="stats-card news-meta-footer" aria-label="采集与配置状态">

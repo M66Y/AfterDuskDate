@@ -869,6 +869,63 @@ class TwilightApiTests(unittest.TestCase):
             relay_srv.server_close()
             rt.join(timeout=2)
 
+        # 8. Verify github_pick anti-hallucination, cs408_tip, email radar highlight, bookmarks & keywords API
+        gh_candidates = [
+            {"name": "org/cool-tool", "stars": 2345, "language": "Rust", "description": "Fast CLI", "url": "https://github.com/org/cool-tool"}
+        ]
+        llm_ext = {
+            "headline_note": "今日重点",
+            "sections": llm_mock["sections"],
+            "github_pick": {"name": "org/cool-tool", "stars": 999999, "language": "Rust", "summary": "高性能命令行工具。", "url": "https://github.com/org/cool-tool"},
+            "cs408_tip": {"subject": "计算机网络", "title": "TCP 拥塞控制", "summary": "慢开始与拥塞避免协同控制 cwnd。", "key_point": "超时重传时 ssthresh=cwnd/2 且 cwnd=1。"},
+        }
+        clean_ext = fn.sanitize_digest_payload(llm_ext, filtered, github_repos=gh_candidates)
+        self.assertEqual(clean_ext["extras"]["github_pick"]["stars"], 2345)
+        self.assertEqual(clean_ext["extras"]["cs408_tip"]["subject"], "计算机网络")
+        mail_ext = fn.render_email_html("2026-12-27", clean_ext, "2026.12.27 12:30", radar_keywords=["终末地", "开源"])
+        self.assertIn("★ 雷达：", mail_ext)
+        self.assertIn("org/cool-tool", mail_ext)
+        self.assertIn("TCP 拥塞控制", mail_ext)
+        fn.save_digest("2026-12-27", "2026.12.27 12:30", "deepseek-chat", clean_ext, {"ok": []}, 1)
+
+        hdr_ok = {"Authorization": "Bearer news-unit-token-777", "Origin": "https://afterdusk.date"}
+        b_add, _, b_data = self.req(
+            "POST",
+            "/api/news/bookmarks",
+            {
+                "url": "https://github.com/org/cool-tool",
+                "title": "org/cool-tool",
+                "one_liner": "超快 Rust 工具",
+                "details": "周末研究源码",
+                "source": "GitHub",
+                "sector": "tech",
+                "day": "2026-12-27",
+            },
+            hdr_ok,
+        )
+        self.assertEqual(b_add, 200)
+        b_hash = b_data["url_hash"]
+
+        kw_code, _, kw_data = self.req(
+            "POST",
+            "/api/news/keywords",
+            {"keywords": ["终末地", "兑换码", "Linux", "终末地"]},
+            hdr_ok,
+        )
+        self.assertEqual(kw_code, 200)
+        self.assertEqual(kw_data["radar_keywords"], ["终末地", "兑换码", "Linux"])
+
+        _, _, full_news = self.req("GET", "/api/news", headers={"Authorization": "Bearer news-unit-token-777"})
+        self.assertEqual(len(full_news["bookmarks"]), 1)
+        self.assertEqual(full_news["radar_keywords"], ["终末地", "兑换码", "Linux"])
+        self.assertEqual(full_news["digest"]["extras"]["github_pick"]["name"], "org/cool-tool")
+        self.assertEqual(full_news["digest"]["extras"]["cs408_tip"]["title"], "TCP 拥塞控制")
+
+        b_del, _, _ = self.req("DELETE", f"/api/news/bookmarks/{b_hash}", headers=hdr_ok)
+        self.assertEqual(b_del, 200)
+        b_del2, _, _ = self.req("DELETE", f"/api/news/bookmarks/{b_hash}", headers=hdr_ok)
+        self.assertEqual(b_del2, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

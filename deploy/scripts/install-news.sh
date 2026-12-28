@@ -90,7 +90,14 @@ if [[ "$API_OK" -ne 1 ]]; then
   exit 1
 fi
 systemctl is-active nginx twilight-api navidrome cloudflared twilight-stats.timer twilight-news.timer
-su -s /bin/bash twilight -c "/usr/bin/python3 /opt/twilight/fetch-news.py --dry-run"
+if [[ -f /etc/twilight/env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source /etc/twilight/env
+  set +a
+fi
+su -m -s /bin/bash twilight -c "TWILIGHT_NEWS_DB=/tmp/twilight_news_dryrun.db /usr/bin/python3 /opt/twilight/fetch-news.py --dry-run"
+rm -f /tmp/twilight_news_dryrun.db*
 echo ""
 echo "Reminder: add DEEPSEEK_API_KEY, QQ_MAIL_USER, QQ_MAIL_AUTH_CODE to /etc/twilight/env (chmod 600), then:"
 echo "  sudo systemctl restart twilight-api.service"
